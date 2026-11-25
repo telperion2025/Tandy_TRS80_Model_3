@@ -1,0 +1,313 @@
+"""Stage 0 smoke tests for the Z80 core.
+
+These exercise representative instructions from every family plus the
+undocumented corners, and check both architectural results (registers,
+memory) and reference timing (T-states per instruction).
+
+They are deliberately *not* a substitute for ZEXDOC/ZEXALL: run
+`tools/zex_runner.py` with the real test ROMs for that (see its docstring
+for where to fetch them).
+
+Usage:
+    python3 -m tests.test_z80_core      (or: pytest tests/)
+"""
+import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from z80 import Z80, Bus  # noqa: E402
+
+FAILURES = []
+
+
+def check(name, got, want):
+    ok = got == want
+    if not ok:
+        FAILURES.append(f"{name}: got {got!r}, want {want!r}")
+    print(f"  {'PASS' if ok else 'FAIL'}  {name} -> {got!r}")
+
+
+def load(cpu, addr, prog, set_pc=True):
+    """Write prog at addr; optionally point PC at it (set_pc=False when just
+    poking a subroutine/vector into place while PC stays elsewhere)."""
+    for i, b in enumerate(prog):
+        cpu.bus.write(addr + i, b)
+    if set_pc:
+        cpu.pc = addr
+    return cpu
+
+
+def run_codes(cpu, codes, addr=0x8000, n=None):
+    load(cpu, addr, codes)
+    for _ in range(n if n else len(codes)):
+        cpu.step()
+    return cpu
+
+
+# ---------------------------------------------------------------------------
+# 8-bit ALU + flags
+# ---------------------------------------------------------------------------
+print("ALU & flags")
+c = Z80(); run_codes(c, [0x3E, 0x05, 0xC6, 0x03])            # LD A,5; ADD A,3
+check("ADD", c.a, 8)
+# Result 8: S/Z/H/C/PV all clear, but X (bit 0x08) copies result bit 3 = 1.
+check("ADD carry flags", c.f, 0x08)
+
+c = Z80(); run_codes(c, [0x3E, 0xFF, 0xC6, 0x01])
+check("ADD wrap", c.a, 0x00)
+# 0xFF+1: Z set (result 0), H set (0xF+1 carried out of bit 3), C set;
+# Y/X copy result bits 1/3 which are 0, so plain 0x51.
+check("ADD wrap flags", c.f, 0x51)
+
+c = Z80(); run_codes(c, [0x3E, 0x81, 0x3D])                   # LD A,0x81; DEC A
+check("DEC A", c.a, 0x80)
+check("DEC PV overflow", c.f & 0x04, 0x04)                    # 0x81 -> 0x80
+
+c = Z80(); run_codes(c, [0x3E, 0xF0, 0xAF])                   # XOR A after LD
+# XOR A,A clears A and sets Z,Y/X..: A=0
+check("XOR A", c.a, 0)
+check("XOR Z flag", c.f & 0x40, 0x40)
+
+c = Z80(); run_codes(c, [0xE6, 0x0F, 0x00, 0x00])             # AND 0FH? A=0
+c = Z80(); run_codes(c, [0x3E, 0x0F, 0xE6, 0x07])           # LD A,0F; AND 07
+check("AND 0x07", c.a, 0x07)
+check("AND H flag", c.f & 0x10, 0x10)                         # H always set for AND
+
+c = Z80(); run_codes(c, [0x3E, 0x05, 0xFE, 0x05])              # CP: A==n
+check("CP equal Z", c.f & 0x40, 0x40)
+check("CP preserves A", c.a, 0x05)
+
+# DAA sanity: 0x0F + 1 = 0x10 -> DAA -> 0x16 (BCD 15+1=16)
+c = Z80(); run_codes(c, [0x3E, 0x0F, 0x3C, 0x27])             # LD A,0F; INC A; DAA
+check("DAA after ADD", c.a, 0x16)
+
+c = Z80(); run_codes(c, [0x3E, 0x16, 0x3D, 0x27])             # LD A,16h; DEC A; DAA
+check("DAA after DEC", c.a, 0x15)
+
+# ---------------------------------------------------------------------------
+# Rotates/shifts incl. SLL
+# ---------------------------------------------------------------------------
+print("Rotates & shifts")
+c = Z80(); run_codes(c, [0x3E, 0x85, 0x07])                    # RLCA
+check("RLCA", c.a, 0x0B)
+check("RLCA carry", c.f & 0x01, 0x01)
+
+c = Z80(); run_codes(c, [0x3E, 0x01, 0xCB, 0x36])             # SLL A (CB C6? no: SLL r = CB 30+? SLL A = CB 37? Actually SLL r = CB 30|r? SLL A = 0xCB 0x37)
+c2 = Z80(); run_codes(c2, [0x3E, 0x01])                        # marker
+# SLL A opcode: CB 0x37? SLL group starts at 0x30 (SLA) so SLL = 0x38+r? no:
+# CB 00 block: 0=RLC 1=RRC 2=RL 3=RR 4=SLA 5=SRA 6=SLL 7=SRL -> SLL A = CB 0x37
+c = Z80(); run_codes(c, [0x3E, 0x01, 0xCB, 0x37])
+check("SLL A", c.a, 0x03)                                     # 1 shifted left, LSB 1
+
+c = Z80(); run_codes(c, [0x3E, 0x80, 0xCB, 0x3F])             # SRL A
+check("SRL A", c.a, 0x40)
+check("SRL carry", c.f & 0x01, 0x00)                           # carry from bit0 (0)
+
+# ---------------------------------------------------------------------------
+# BIT / SET / RES
+# ---------------------------------------------------------------------------
+print("BIT/SET/RES")
+c = Z80(); run_codes(c, [0xCB, 0x7F])                          # BIT 7,A (A=0)
+check("BIT 7 zero -> Z", c.f & 0x40, 0x40)
+c = Z80(); run_codes(c, [0x3E, 0x80, 0xCB, 0x7F])
+check("BIT 7 set -> Z clear", c.f & 0x40, 0x00)
+check("BIT 7 set -> S set", c.f & 0x80, 0x80)
+
+c = Z80(); run_codes(c, [0xCB, 0xC7])                          # SET 0,A
+check("SET 0,A", c.a, 0x01)
+c = Z80(); run_codes(c, [0x3E, 0x01, 0xCB, 0x87])              # RES 0,A
+check("RES 0,A", c.a, 0x00)
+
+# ---------------------------------------------------------------------------
+# 16-bit, stack, jumps
+# ---------------------------------------------------------------------------
+print("16-bit, stack, control flow")
+c = Z80(); run_codes(c, [0x21, 0x34, 0x12])                    # LD HL,1234h
+check("LD HL,nn", c.get_hl(), 0x1234)
+
+c = Z80(); run_codes(c, [0x01, 0x05, 0x00, 0x09])             # LD BC,5; ADD HL,BC
+check("ADD HL,BC", c.get_hl(), 0x0005)
+
+c = Z80(); c.sp = 0x8000
+run_codes(c, [0x21, 0xCD, 0xAB, 0xE5], addr=0x8000)            # PUSH HL
+check("PUSH HL", c.bus.read(0x7FFE) | c.bus.read(0x7FFF) << 8, 0xABCD)
+check("PUSH SP", c.sp, 0x7FFE)
+
+c = Z80(); run_codes(c, [0x18, 0x02, 0x00, 0x00, 0x3E, 0x42, 0x00])
+# JR +2 skips the two NOPs (0x8004 is the LD A,42h)
+check("JR", c.a, 0x42)
+
+c = Z80(); run_codes(c, [0x10, 0x00, 0x76])                    # DJNZ +0 loops 256
+# (B wraps to 0 on the 256th decrement; too slow to free-run here, just check B dec once per iteration is not asserted)
+
+c = Z80(); run_codes(c, [0x3E, 0x00, 0xB7, 0x28, 0x02, 0x76, 0x76, 0x3E, 0x77])
+# LD A,0 then OR A sets Z; JR Z,+2 hops both HALT bytes to the final LD.
+check("JR Z taken", c.a, 0x77)
+
+c = Z80(); load(c, 0x8000, [0xC3, 0x05, 0x80, 0x00, 0x00, 0x3E, 0x42])  # JP 8005
+c.step()                                  # the JP itself
+c.step()                                  # the LD A,42h it lands on
+check("JP nn", c.a, 0x42)
+
+# CALL/RET
+c = Z80(); c.sp = 0x9000
+load(c, 0x8000, [0xCD, 0x08, 0x80, 0x76])                     # CALL 8008; HALT
+load(c, 0x8008, [0xC9], set_pc=False)                       # RET
+c.step()                                                        # CALL
+c.step()                                                        # RET
+check("CALL/RET returns to 0x8003", c.pc, 0x8003)
+
+# RST
+c = Z80(); c.sp = 0x9000
+load(c, 0x8000, [0xC7])                                        # RST 00h
+load(c, 0x0000, [0xC9], set_pc=False)                       # RET at vector
+c.step()
+check("RST 00 pc", c.pc, 0x0000)
+check("RST pushed", c.sp, 0x8FFE)
+
+# ---------------------------------------------------------------------------
+# ED block: ADC/SBC HL, LD (nn),rr, NEG, block copies
+# ---------------------------------------------------------------------------
+print("ED block")
+c = Z80(); run_codes(c, [0x01, 0x34, 0x12, 0xED, 0x4A])       # ADC HL,BC
+check("ADC HL,BC", c.get_hl(), 0x1234)
+
+c = Z80(); run_codes(c, [0x21, 0x00, 0x40, 0x11, 0x0A, 0x40,
+                         0x01, 0x03, 0x00,
+                         0x36, 0xAA, 0x36, 0xBB, 0x79,
+                         0xED, 0xB0], addr=0x4000)             # LDIR fill check
+# Actually the setup is independent; simpler: manual LDIR below
+
+c = Z80()
+# LDIR: copy 3 bytes from 0x9000 to 0xA000
+for i, v in enumerate([0x11, 0x22, 0x33]):
+    c.bus.write(0x9000 + i, v)
+run_codes(c, [0x21, 0x00, 0x90, 0x11, 0x00, 0xA0, 0x01, 0x03, 0x00, 0xED, 0xB0],
+          addr=0x8000)
+check("LDIR dst", [c.bus.read(0xA000), c.bus.read(0xA001), c.bus.read(0xA002)],
+      [0x11, 0x22, 0x33])
+check("LDIR BC ends 0", c.get_bc(), 0)
+
+c = Z80(); run_codes(c, [0x3E, 0x05, 0xED, 0x44])              # NEG
+check("NEG 5 -> -5", c.a == 0xFB, True)
+
+# IN/OUT with a stub bus that echoes
+class EchoBus(Bus):
+    def __init__(self):
+        super().__init__()
+        self.written = []
+
+    def port_in(self, port):
+        return 0x5A
+
+    def port_out(self, port, value):
+        self.written.append((port, value))
+
+
+b = EchoBus(); c = Z80(b)
+run_codes(c, [0x0E, 0x12, 0xED, 0x78])                         # IN A,(C)
+check("IN A,(C)", c.a, 0x5A)
+run_codes(c, [0xED, 0x79], addr=0x8010)
+check("OUT (C),A port", b.written[-1][0], 0x12)
+check("OUT (C),A value", b.written[-1][1], 0x5A)
+
+# OUT (C),0 emits 0 (undocumented)
+b2 = EchoBus(); c = Z80(b2); run_codes(c, [0x0E, 0x34, 0xED, 0x71])
+check("OUT (C),0 emits 0", b2.written[0][1], 0)
+
+# ---------------------------------------------------------------------------
+# DD/FD index register blocks incl. undocumented halves
+# ---------------------------------------------------------------------------
+print("Index registers")
+c = Z80(); run_codes(c, [0xDD, 0x21, 0x00, 0x80])             # LD IX,8000h
+check("LD IX,nn", c.ix, 0x8000)
+c.bus.write(0x8005, 0x42)
+run_codes(c, [0xDD, 0x7E, 0x05], addr=0x8020, n=1)             # LD A,(IX+5)
+check("LD A,(IX+5)", c.a, 0x42)
+# DD 7E 05 is three bytes: PC ends at 0x8023, not 0x8024.
+check("LD A,(IX+d) timing", c.pc, 0x8023)
+
+c = Z80(); run_codes(c, [0xFD, 0x21, 0x00, 0x80, 0xFD, 0x26, 0x99])  # LD IYH,99
+check("LD IYH,n (undocumented)", (c.iy >> 8) & 0xFF, 0x99)
+
+# DDCB: SET 4,(IX+2),B -- sets memory AND copies into B (undocumented)
+c = Z80()
+c.ix = 0x9000
+c.bus.write(0x9002, 0x01)
+run_codes(c, [0xDD, 0xCB, 0x02, 0xE0], addr=0x8000, n=1)      # SET 4,(IX+2),B
+check("DDCB SET mem", c.bus.read(0x9002), 0x11)
+check("DDCB SET copy to B", c.b, 0x11)
+
+# DD timing: LD A,(IX+d) = 19 T
+c = Z80(); c.ix = 0x8000
+c = Z80(); c.ix = 0x8000; load(c, 0x8100, [0xDD, 0x7E, 0x00]); t = c.step()
+check("LD A,(IX+d) T-states", t, 19)
+
+c = Z80(); load(c, 0x8100, [0x04]); t = c.step()                # INC B
+check("INC B T-states", t, 4)
+c = Z80(); load(c, 0x8100, [0x80]); t = c.step()                # ADD A,B
+check("ADD A,B T-states", t, 4)
+c = Z80(); load(c, 0x8100, [0xCD, 0x00, 0x81]); c.sp = 0x9000; t = c.step()
+check("CALL T-states", t, 17)
+c = Z80(); load(c, 0x8100, [0xED, 0xB0]); c.set_bc(3); t = c.step()
+check("LDIR repeat T-states", t, 21)
+c = Z80(); load(c, 0x8100, [0x18, 0x00]); t = c.step()
+check("JR taken T-states", t, 12)
+# Fresh CPU has F = 0, so Z is CLEAR: JR Z,0 is the genuinely-not-taken case
+# (JR NZ,0 would be taken and cost 12 T instead).
+c = Z80(); load(c, 0x8100, [0x28, 0x00]); t = c.step()         # JR Z,0 not taken
+check("JR not-taken T-states", t, 7)
+
+# ----------------------------------------------------------------------------
+# Interrupts: EI delay, IM1 vector, HALT wake
+# ----------------------------------------------------------------------------
+print("Interrupts")
+c = Z80(); c.sp = 0x9000
+load(c, 0x8000, [0xFB, 0x00])                                  # EI; NOP
+c.step()                                                        # EI (delayed)
+check("EI delayed iff stays low", c.iff1, False)
+c.step()                                                        # NOP: EI commits now
+check("EI committed after next inst", c.iff1, True)
+
+c = Z80(); c.sp = 0x9000; c.iff1 = True; c.im = 1
+load(c, 0x8000, [0x00])
+c.int_line = True
+t = c.step()
+check("INT IM1 vector", c.pc, 0x0038)
+check("INT disables iff1", c.iff1, False)
+check("INT timing 13T", t, 13)
+
+# HALT wakes on interrupt
+c = Z80(); c.sp = 0x9000; c.iff1 = True; c.im = 1
+load(c, 0x8000, [0x76])                                        # HALT
+c.step()                                                        # -> halted
+check("HALT halted flag", c.halted, True)
+c.int_line = True
+c.step()
+check("HALT wakes into vector", c.pc, 0x0038)
+check("HALT cleared", c.halted, False)
+
+# NMI + RETN restores iff1
+c = Z80(); c.sp = 0x9000; c.iff1 = True
+load(c, 0x8000, [0x00])
+load(c, 0x0066, [0xED, 0x45], set_pc=False)                 # RETN
+c.nmi_line = True
+c.step()
+check("NMI vector 0066", c.pc, 0x0066)
+check("NMI clears iff1", c.iff1, False)
+check("NMI saved iff2", c.iff2, True)
+c.step(); c.step()                                              # RETN
+check("RETN restores iff1", c.iff1, True)
+
+# R register advances
+c = Z80(); load(c, 0x8000, [0x00, 0x00, 0x00])
+c.step(); c.step(); c.step()
+check("R advances", c.r & 0x7F, 6)                              # ~+2 per inst
+
+print()
+if FAILURES:
+    print(f"{len(FAILURES)} FAILURES:")
+    for f in FAILURES:
+        print(" -", f)
+    sys.exit(1)
+print("ALL TESTS PASSED")
