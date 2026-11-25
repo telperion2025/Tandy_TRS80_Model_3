@@ -1,0 +1,85 @@
+# TRS-80 Model III — Port and Bit Reference
+
+Extracted verbatim in substance from the *Model III Technical Reference Manual* (1981, Tandy, Cat. No. 26-2109), archive.org item `Model_III_Technical_Reference_Manual_1981_Tandy` (djvu full text). Page numbers per the manual. This file closes the [TBD] blockers in `design-spec.md` §3 and §7.
+
+## Memory map (p. 14)
+
+| Range | Contents | Size |
+|---|---|---|
+| `0x0000–0x1FFF` | ROM A | 8K |
+| `0x2000–0x2FFF` | ROM B | 4K |
+| `0x3000–0x37FF` | ROM C | 4K (of which `0x37E8`/`0x37E9` are deleted from the ROMC* strobe) |
+| `0x37E8` | Line-printer status (read); memory-mapped alias of port `0xF8` | 2 bytes |
+| `0x3800–0x3BFF` | Keyboard (KYBD* strobe) | 1K |
+| `0x3C00–0x3FFF` | Video RAM (VID* strobe) | 1K |
+| `0x4000–0x7FFF` | RAM | 16K |
+| `0x8000–0xBFFF` | RAM | 16K |
+| `0xC000–0xFFFF` | RAM | 16K |
+
+Total ROM = 14K (8+4+2 effective after the 37E8 carve-out is addressed as 14K ROM: 8K+4K+2K per map; the third RO board is 4K with two addresses deleted).
+
+4K machines: only the first RAM row is populated (jumper U-T, N-P, GG-FF); 16K machines use jumpers S-T, R-P, EE-FF (p. 18).
+
+## I/O ports (pp. 15, 20–22, 45, 59)
+
+| Port | R/W | Name | Function |
+|---|---|---|---|
+| `0xE0` | R | RDINTSTATUS* | Interrupt status (see bits) |
+| `0xE0` | W | WRINTMASKREG* | Interrupt mask (see bits) |
+| `0xE4` | R | RDNMISTATUS* | Bit 7 FDC INT req (0=true), bit 6 Motor Time Out, bit 5 front-panel reset |
+| `0xE4` | W | WRNMIMASKREG* | Bit 7 ENINTRQ (FDC interrupt → NMI), bit 6 ENDRQ (Motor Time Out → NMI) |
+| `0xE8–0xEB` | R | RS232IN* | 0xE8 modem status; 0xEA UART status; 0xEB UART receive holding reg |
+| `0xE8–0xEB` | W | RS232OUT* | 0xE8 UART master reset; 0xE9 baud-rate load; 0xEA UART/modem control; 0xEB transmit holding reg |
+| `0xEC` | R | RTCIN* | Clear Real-Time-Clock interrupt |
+| `0xEC` | W | MOD OUT | Machine-mode bits (see bits) |
+| `0xF0–0xF3` | R | DISKIN* | 0xF0 status, 0xF1 track, 0xF2 sector, 0xF3 data |
+| `0xF0–0xF3` | W | DISKOUT* | 0xF0 command, 0xF1 track, 0xF2 sector, 0xF3 data |
+| `0xF4` | W | DRVSEL* | Drive/density control (see bits) |
+| `0xF8` | R | LPIN* | Line-printer status: bit 7 BUSY, bit 6 OUTPAPER, bit 5 UNIT SELECT, bit 4 FAULT |
+| `0xF8` | W | LPOUT* | Line-printer data byte |
+| `0xFF` | R | CASIN* | Bit 7 = 500-baud cassette bit; bit 0 = 1500-baud cassette bit; bits 5–1 mirror DISWAIT/ENEXTIO/ENALTSET/MODSEL/CASMOTORON. **Reading 0xFF clears 1500-baud cassette interrupts** |
+| `0xFF` | W | CASOUT* | Bit 1 = cassette output level; bit 0 = cassette output level |
+
+Note: there is **no port 0xFE** on the Model III. Keyboard reads use memory address `0x3800–0x3BFF` only (an 8×8 matrix strobed by KYBD*; addresses feed rows A0–A7, open-collector driven, CMOS received) (p. 17).
+
+### Interrupt status (0xE0 read) — 1 = interrupting (p. 21)
+
+- Bit 6: RS-232 error int; bit 5: RS-232 receive; bit 4: RS-232 transmit; bit 3: I/O Bus int; bit 2: RTC int; bit 1: cassette 1500-baud falling-edge int; bit 0: cassette 1500-baud rising-edge int.
+
+### Interrupt mask (0xE0 write)
+
+- Bit 6 ENERRORINT, bit 5 ENRCVINT, bit 4 ENXMITINT (RS-232), bit 3 ENIOBUSINT, bit 2 ENRTC, bit 1 ENCASINTF (falling edge), bit 0 ENCASINTR (rising edge). **Only one cassette-edge latch enabled at a time** (p. 17).
+
+### MOD OUT (0xEC write)
+
+- Bit 5 DISWAIT (1 disables video waits), bit 4 ENEXTIO (external I/O bus), bit 3 ENALTSET (alternate character set), bit 2 MODSEL (1 = 32-char mode, 0 = 64-char), bit 1 CASMOTORON (cassette motor relay).
+
+### DRVSEL (0xF4 write)
+
+- Bit 7 FM*/MFM density (0 = single), bit 6 WSGEN wait states, bit 5 write precompensation, bit 4 side select, bits 3–0 drive select 4/3/2/1 (active high? manual lists "Drive select n" bits 3–0).
+
+## Real-Time Clock interrupt (p. 18)
+
+VDRV is divided by 2 (LS74 U83) and latched: gives a **30 Hz (60 Hz machines) or 25 Hz (50 Hz machines)** maskable INT to the CPU. Latched; read status via RDINTSTATUS*-strobed U84; cleared by strobing RTCIN* (read of 0xEC).
+
+## NMI logic (p. 45)
+
+NMI on the expansion/disk path only: programmed via port `0xE4` — bit 7 FDC interrupt request, bit 6 Motor Time Out. Status read back on 0xE4 (active low, 0 = true). Front-panel reset also reported (bit 5, 0 = true).
+
+## Video (pp. 15–17)
+
+- Master oscillator 10.1376 MHz; CHAIN 633.6 kHz; LATCH = SHIFT/8; 8 scan lines dot-active per character, **12 scan lines per character block**.
+- HDRV 15.840 kHz, 80 characters per line (64 displayed, 16 blanked). Line count modulo 12; row counter modulo 22 (60 Hz) or 26 (50 Hz), jumper-selectable.
+- Graphics: bit 7 set and bit 6 clear = graphics cell (2×3 blocks). ENALTSET gates the alternate (lowercase-ish) 128-character set vs standard 64.
+- **Wait logic**: CPU is forced to WAIT on video-RAM access unless BLANK* (horizontal retrace, vertical retrace, or the last 4 scan lines of each character block). Software can disable via DISWAIT (port 0xEC bit 5). This is the Model III's fix for Model I "hashing" and MUST be emulated for timing-sensitive software.
+- 32-char mode is MODSEL (port 0xEC bit 2) — character-width doubling, not a second video layout.
+
+## Cassette (pp. 17–18)
+
+- Two independent circuits: 500 baud and 1500 baud.
+- 1500 baud: squarewave output varying **1320 Hz (data 01H) to 2680 Hz (data 02H)**; data 00H gives 0.4V, 01H gives 0.8V. Input: zero-crossing detector, 50 mV threshold, rising/falling-edge flip-flops feeding the two cassette interrupt latches (cleared by CASIN* i.e. reading 0xFF).
+- 500 baud: 250 µs output pulse; Model I-compatible read circuitry (active filter + full-wave rectifier + 0.5 V fixed threshold comparator).
+
+## Printer (pp. 18)
+
+Status lines fully buffered (LS244 U95); general-purpose 8-bit parallel port possible. Data latched LS273 U94, one-shot strobe.

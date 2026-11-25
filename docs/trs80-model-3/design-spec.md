@@ -1,7 +1,3 @@
-name: "trs80-model3-design-spec"
-title: "TRS-80 Model III Emulator — Design Specification"
-type: "text/markdown"
----
 
 # TRS-80 Model III Emulator — Design Specification
 
@@ -32,12 +28,19 @@ Confidence marks, as per your emulator house style: **[C]** confirmed against so
 | `0x3C00–0x3FFF` | 1 KB video RAM (64×16 = 1024 bytes), writable |
 | `0x4000–0x37FF+n` | Expansion gap: on 16K machines RAM fills from a fixed base; full 48K machine has RAM `0x4000–0xFFFF` minus mapped I/O gadgets below `0x4000` [C for 48K, S for partial-RAM layouts] |
 
-I/O space (Z80 `IN`/`OUT`, low port byte decoded):
+I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 Technical Reference Manual, pp. 15, 20–22; see `port-tables.md` for the full bit-level reference**):
 
-- `0xF0` — interrupt latch / command select; `0xF1` — data register for floppy, printer status, RS-232, cassette motor [S].
-- `0xFE` — keyboard row select (mirrors the `0x3800` memory select bits) [S].
-- `0xFF` — cassette data bit and cassette-aux audio bit [S].
-- Exact port assignments and the Model III "mask" register at `0x37E0` (video/keyboard bank behaviour of the III vs Model I) are manual-verification items [TBD].
+- `0xE0` read — interrupt status (RS-232 bits 6–4, I/O bus bit 3, RTC bit 2, 1500-baud cassette edge bits 1–0) [C]
+- `0xE0` write — interrupt mask register [C]
+- `0xE4` — NMI mask register (write) / NMI status (read): bit 7 FDC INT request, bit 6 Motor Time Out, bit 5 front-panel reset (read, 0 = true) [C]
+- `0xE8–0xEB` — RS-232 UART registers (modem status, master reset, baud rate, control, Rx/Tx holding) [C]
+- `0xEC` read — clear RTC interrupt; `0xEC` write — MOD OUT: DISWAIT (bit 5, disables video waits), ENEXTIO (bit 4), ENALTSET (bit 3, alternate character set), MODSEL (bit 2, 32-char mode), CASMOTORON (bit 1) [C]
+- `0xF0–0xF3` — disk: status/command, track, sector, data [C]
+- `0xF4` — DRVSEL: density (bit 7, FM/MFM), wait-state gen, write precompensation, side select, drive select 4–1 (bits 3–0) [C]
+- `0xF8` — line printer status (read: BUSY bit 7, OUTPAPER bit 6, UNIT SELECT bit 5, FAULT bit 4) and data (write); also memory-mapped at `0x37E8` [C]
+- `0xFF` — cassette: bit 7 = 500-baud bit, bit 0 = 1500-baud bit, on read; reading `0xFF` clears the 1500-baud cassette interrupts (write: CASOUT, bits 1–0 cassette output level) [C]
+- There is **no port `0xFE`** on the Model III; keyboard reads use memory address `0x3800–0x3BFF` only [C]
+- The RTC supplies a maskable INT at **30 Hz on 60 Hz machines / 25 Hz on 50 Hz machines** (VDRV divided by 2, latched, cleared by a read of `0xEC`) [C]
 
 ## 4. Component design
 
@@ -46,14 +49,15 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded):
 - Full documented instruction set: all 252 opcodes plus `CB`, `ED`, `DD`, `FD`, `DDCB`, `FDCB` blocks.
 - Undocumented behaviour that software depends on: **X and Y flags** (bits 3 and 5 of the flag register), `OUT (C), 0` emitting 0x00 (not 0xFF), `LD A,I/R` flag effects, `BIT n,(HL)` X/Y quirks. Break Mode III disk protections if these are faked [S].
 - M-cycle-level timing: implement T-states per M-cycle (opcode fetch 4+ refresh, mem read/write 3, port 4) rather than flat cycle counts. TRSDOS timing loops and copy-protected disk reads need believable timing; full bus-accuracy is NOT required for v1 [C].
-- Interrupts: maskable INT at the video vertical-sync derived rate (Model III ~30 Hz [S]) in interrupt mode 1 from the ROM vector; NMI line exists on the expansion bus. Interrupt acknowledge clears latch `0xF0` [S].
+- Interrupts: maskable RTC INT at **30 Hz (60 Hz machines) / 25 Hz (50 Hz machines)** in interrupt mode 1, plus maskable cassette-edge and I/O-bus interrupts via the `0xE0` status/mask pair, and NMI from the FDC/Motor-Time-Out path programmed via port `0xE4`. Individual interrupts cleared by their documented strobes (RTC: read `0xEC`; cassette: read `0xFF`) [C].
+- **Video wait states (must emulate)**: the hardware forces the CPU to WAIT on video-RAM access unless BLANK* is active (h/retrace, v/retrace, or the last 4 scan lines of each 12-line character block); software can disable this via DISWAIT (port `0xEC`, bit 5). This 4-chars-per-12-rows budget materially affects timing loops and must be modelled [C].
 - Validation: run the ZEXDOC/ZEXALL instruction exercisers plus a golden-log test comparing against a reference core (e.g. onzeboot/z80test vectors) [C].
 
 ### 4.2 Memory bus (`memory.py`)
 
 - 64K flat array with read/write hooks per region: ROM (writes ignored unless a debug config allows RAM at 0), keyboard rows (read-only), video RAM (plain RAM; display reads it), main RAM.
 - Reads of unmapped/partial-RAM holes: return 0xFF [S].
-- One memory trap table, keyed by the odd `0x37Ex` gadget addresses once fully documented [TBD].
+- One memory trap at `0x37E8`/`0x37E9`, aliasing the line-printer status port `0xF8` (per manual: these two addresses are deleted from the ROMC* strobe) [C].
 
 ### 4.3 Video (`video.py`)
 
@@ -64,17 +68,18 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded):
 
 ### 4.4 Keyboard (`keyboard.py`)
 
-- 8 rows via selected bits of `0x3800` or port `0xFE`; 16-bit read returns the complemented/negated row byte plus a latch byte holding the most recently pressed row [S].
-- Host frontend maps a host key event to (row, bit), so all 65 keys work incl. BREAK, four arrow keys, CLEAR. BREAK must deliver the ROM's expected key matrix + a few ROM entry behaviour, not a hard CPU reset [S].
+- 8×8 key matrix strobed by KYBD* at `0x3800–0x3BFF`; 8 row-select lines A0–A7 driven open-collector, matrix output CMOS-buffered back onto the bus. No port `0xFE` on the Model III [C].
+- Host frontend maps a host key event to (row, bit), so all 65 keys work incl. BREAK, four arrow keys, CLEAR. BREAK must deliver the ROM's expected key-matrix code and jump behaviour, not a hard CPU reset [S].
 
 ### 4.5 Cassette (`cassette.py`)
 
-- Both ROM formats: 500 baud Level II system, 1500 baud system (faster "Model III high speed") [S]. Bit encoding: cycles of 2024 / 4050 Hz audio tones; leader bit patterns, sync bytes, header (filename, type, load address) — implement per the published format [S].
-- Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor control via the latch; BASIC reads the tape through the cassette bit of `0xFF` [S].
+- Both ROM formats: 500 baud and 1500 baud (Model III fast tape) [C from TRM]. 500 baud: 250 µs output pulse, Model I-compatible read circuitry. 1500 baud: output squarewave varying **1320–2680 Hz** (data 01H → 1320 Hz, 02H → 2680 Hz per the TRM's 1500-baud write circuitry); input via zero-crossing detector feeding rising/falling-edge flip-flops, either of which can raise an INT (only one edge latch enabled at a time; reading port `0xFF` clears them) [C].
+- Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor controlled by CASMOTORON (port `0xEC` bit 1, relay); BASIC reads the tape through port `0xFF` (bit 7 = 500 baud, bit 0 = 1500 baud) [C].
+- Leader/sync/header record layout still to be pinned from the ROM disassembly or tape-format docs [TBD v1].
 
 ### 4.6 Floppy (`floppy.py`)
 
-- WD1771-based controller [S]: command/status/data-track registers via the `0xF0`/`0xF1` pair, driven by the ROM's 3-shape "disk ROM" or by TRSDOS's own driver.
+- Disk controller registers at `0xF0–0xF3` (command/status, track, sector, data) with drive/density control at `0xF4`, plus NMI routing (INTRQ bit 7, Motor Time Out bit 6, via port `0xE4`) per the TRM's Floppy Controller Board section [C — register set confirmed; the exact FDC chip identity (WD1771 vs 1791) remains to be confirmed from the controller-board section].
 - Events: single-density FM encoding, 35 tracks × 10 sectors × 256 bytes; sector reads/writes, plus track stepping. Needed v2 minimum: sector-level access; a later DMK-style flux image can be added if disk-copy protection matters.
 - Image formats at the host boundary: `JV1` (Model I/III SS DOS order), `JV3`, and `DMK` [C].
 
@@ -112,11 +117,14 @@ tests/  assets/
 5. **Stage 4 — floppy**: TRSDOS 1.3 boot from a JV1 image, `DIR`, `COPY`; then LDOS 5.3, NEWDOS/80.
 6. **Stage 5 — polish**: sound via aux line, printer buffer, UI wrapper, save states.
 
-## 7. Open blockers and reference docs [TBD]
+## 7. Reference docs and remaining open items
 
-- Full Model III ROM listing / source: TRS-80 Model III “Service Manual” and “Technical Reference” give I/O port details and schematic (archive.org).
-- Complete keyboard matrix map and BREAK generation behaviour.
-- Interrupt rate and mask-latch (`0xF0`) pull-down detail.
-- Cassette 1500-baud format details.
+Closed 2026-11-25 against the 1981 Technical Reference Manual (archive.org item `Model_III_Technical_Reference_Manual_1981_Tandy`): full I/O port and bit assignments, interrupt status/mask registers, NMI logic, RTC rate, video wait logic, cassette write data values. Extracted reference: `docs/trs80-model-3/port-tables.md` in this repo.
+
+Remaining [TBD]:
+- Cassette leader/sync/header record layout (ROM disassembly or tape-format docs).
+- Exact FDC chip identity on the Model III controller board (bit/register behaviour now confirmed either way).
+- Keyboard matrix (row, bit) ↔ keycap map (from ROM listing or service manual).
+- ROM dump version/checksum to standardise on, from trs-80.com's ROM hub.
 
 Suggested collection file (in your Olivetti-project house style): `resources/trs80-model-3.md`, with a `docs/trs80-model-3/design-spec.md` once this spec is committed to the repo.
