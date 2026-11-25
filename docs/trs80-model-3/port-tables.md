@@ -6,17 +6,17 @@ Extracted verbatim in substance from the *Model III Technical Reference Manual* 
 
 | Range | Contents | Size |
 |---|---|---|
-| `0x0000–0x1FFF` | ROM A | 8K |
-| `0x2000–0x2FFF` | ROM B | 4K |
-| `0x3000–0x37FF` | ROM C | 4K (of which `0x37E8`/`0x37E9` are deleted from the ROMC* strobe) |
-| `0x37E8` | Line-printer status (read); memory-mapped alias of port `0xF8` | 2 bytes |
+| `0x0000–0x1FFF` | ROM A (part 8041364) | 8K |
+| `0x2000–0x2FFF` | ROM B (part 8040332) | 4K |
+| `0x3000–0x37FF` | ROM C (part 8040316B) | 2K (minus the two deleted addresses below) |
+| `0x37E8` | Line-printer status (read); memory-mapped alias of port `0xF8` | 2 bytes (`0x37E8`/`0x37E9` are deleted from the ROMC* strobe) |
 | `0x3800–0x3BFF` | Keyboard (KYBD* strobe) | 1K |
 | `0x3C00–0x3FFF` | Video RAM (VID* strobe) | 1K |
 | `0x4000–0x7FFF` | RAM | 16K |
 | `0x8000–0xBFFF` | RAM | 16K |
 | `0xC000–0xFFFF` | RAM | 16K |
 
-Total ROM = 14K (8+4+2 effective after the 37E8 carve-out is addressed as 14K ROM: 8K+4K+2K per map; the third RO board is 4K with two addresses deleted).
+Total ROM = 14K (8K + 4K + 2K).
 
 4K machines: only the first RAM row is populated (jumper U-T, N-P, GG-FF); 16K machines use jumpers S-T, R-P, EE-FF (p. 18).
 
@@ -40,7 +40,7 @@ Total ROM = 14K (8+4+2 effective after the 37E8 carve-out is addressed as 14K RO
 | `0xFF` | R | CASIN* | Bit 7 = 500-baud cassette bit; bit 0 = 1500-baud cassette bit; bits 5–1 mirror DISWAIT/ENEXTIO/ENALTSET/MODSEL/CASMOTORON. **Reading 0xFF clears 1500-baud cassette interrupts** |
 | `0xFF` | W | CASOUT* | Bit 1 = cassette output level; bit 0 = cassette output level |
 
-Note: there is **no port 0xFE** on the Model III. Keyboard reads use memory address `0x3800–0x3BFF` only (an 8×8 matrix strobed by KYBD*; addresses feed rows A0–A7, open-collector driven, CMOS received) (p. 17).
+Note: there is **no port 0xFE** on the Model III. Keyboard reads use memory address `0x3800–0x3BFF` only (an 8×8 matrix strobed by KYBD*; addresses feed the key rows, open-collector driven, CMOS received) (p. 17).
 
 ### Interrupt status (0xE0 read) — 1 = interrupting (p. 21)
 
@@ -56,11 +56,11 @@ Note: there is **no port 0xFE** on the Model III. Keyboard reads use memory addr
 
 ### DRVSEL (0xF4 write)
 
-- Bit 7 FM*/MFM density (0 = single), bit 6 WSGEN wait states, bit 5 write precompensation, bit 4 side select, bits 3–0 drive select 4/3/2/1 (active high? manual lists "Drive select n" bits 3–0).
+- Bit 7 FM*/MFM density (0 = single), bit 6 WSGEN wait states, bit 5 write precompensation, bit 4 side select, bits 3–0 drive select 4/3/2/1.
 
 ## Real-Time Clock interrupt (p. 18)
 
-VDRV is divided by 2 (LS74 U83) and latched: gives a **30 Hz (60 Hz machines) or 25 Hz (50 Hz machines)** maskable INT to the CPU. Latched; read status via RDINTSTATUS*-strobed U84; cleared by strobing RTCIN* (read of 0xEC).
+VDRV is divided by 2 (LS74 U83) and latched: gives a **30 Hz (60 Hz machines) or 25 Hz (50 Hz machines)** maskable INT to the CPU. Latched; read status via the RDINTSTATUS*-strobed U84; cleared by strobing RTCIN* (read of 0xEC).
 
 ## NMI logic (p. 45)
 
@@ -80,6 +80,6 @@ NMI on the expansion/disk path only: programmed via port `0xE4` — bit 7 FDC in
 - 1500 baud: squarewave output varying **1320 Hz (data 01H) to 2680 Hz (data 02H)**; data 00H gives 0.4V, 01H gives 0.8V. Input: zero-crossing detector, 50 mV threshold, rising/falling-edge flip-flops feeding the two cassette interrupt latches (cleared by CASIN* i.e. reading 0xFF).
 - 500 baud: 250 µs output pulse; Model I-compatible read circuitry (active filter + full-wave rectifier + 0.5 V fixed threshold comparator).
 
-## Printer (pp. 18)
+## Printer (p. 18)
 
 Status lines fully buffered (LS244 U95); general-purpose 8-bit parallel port possible. Data latched LS273 U94, one-shot strobe.

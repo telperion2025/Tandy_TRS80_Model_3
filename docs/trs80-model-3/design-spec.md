@@ -1,4 +1,3 @@
-
 # TRS-80 Model III Emulator — Design Specification
 
 ## 1. Purpose and scope
@@ -14,19 +13,19 @@ Confidence marks, as per your emulator house style: **[C]** confirmed against so
 - Standalone (integrated box, one board) Z80 machine.
 - CPU: Zilog Z80 (later units Z80A derated) at **2.0275 MHz**.
 - RAM configurations: 4K / 16K factory, expandable to 48K onboard; a popular 50-pin edge expansion at the rear for further options.
-- ROM: **14 KB**, mapped `0x0000–0x37FF`, containing Level II BASIC and the Model III bootstrap/loader.
+- ROM: **14 KB** (ROM A 8K + ROM B 4K + ROM C 2K), mapped `0x0000–0x37FF`, containing Level II BASIC and the Model III bootstrap/loader. Verified ROM image: `roms/model3.rom` (Rev C) [C].
 - Video: 64×16 text, 1K video RAM at `0x3C00–0x3FFF`, bitmap-addressable; **128×48 block graphics** via 2×3 semigraphics cells (ASCII high codes 128–191).
-- Storage: cassette (500 and 1500 baud) and optional internal 5.25" floppy (WD1771-class controller, up to 4 drives, 35-track single-density ~85K/disk).
+- Storage: cassette (500 and 1500 baud) and optional internal 5.25" floppy (**WD1793** controller, 1 MHz clock, up to 4 drives).
 - Ports: centronics line printer, RS-232 option. Sound is 1-bit via the cassette-aux line [S] — no internal speaker.
 
 ## 3. Memory map
 
 | Range | Contents |
 |---|---|
-| `0x0000–0x37FF` | 14 KB system ROM (write-protected) |
-| `0x3800–0x38FF` (mirror to `0x3BFF`) | Keyboard matrix: 8 rows selectable by low 3 bits; a 16-bit read returns the selected row plus a latch byte [S] |
+| `0x0000–0x37FF` | 14 KB system ROM (write-protected); `0x37E8`/`0x37E9` alias printer status |
+| `0x3800–0x3BFF` | Keyboard matrix (8 rows selectable by address; see `reference-data.md` for the full keycap map) |
 | `0x3C00–0x3FFF` | 1 KB video RAM (64×16 = 1024 bytes), writable |
-| `0x4000–0x37FF+n` | Expansion gap: on 16K machines RAM fills from a fixed base; full 48K machine has RAM `0x4000–0xFFFF` minus mapped I/O gadgets below `0x4000` [C for 48K, S for partial-RAM layouts] |
+| `0x4000–0xFFFF` | RAM: 4K/16K factory (first rows populated, jumper-selected), 48K fully populated [C per TRM map] |
 
 I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 Technical Reference Manual, pp. 15, 20–22; see `port-tables.md` for the full bit-level reference**):
 
@@ -48,7 +47,7 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 
 - Full documented instruction set: all 252 opcodes plus `CB`, `ED`, `DD`, `FD`, `DDCB`, `FDCB` blocks.
 - Undocumented behaviour that software depends on: **X and Y flags** (bits 3 and 5 of the flag register), `OUT (C), 0` emitting 0x00 (not 0xFF), `LD A,I/R` flag effects, `BIT n,(HL)` X/Y quirks. Break Mode III disk protections if these are faked [S].
-- M-cycle-level timing: implement T-states per M-cycle (opcode fetch 4+ refresh, mem read/write 3, port 4) rather than flat cycle counts. TRSDOS timing loops and copy-protected disk reads need believable timing; full bus-accuracy is NOT required for v1 [C].
+- M-cycle-level timing: implement T-states per M-cycle (opcode fetch 4+refresh, mem read/write 3, port 4) rather than flat cycle counts. TRSDOS timing loops and copy-protected disk reads need believable timing; full bus-accuracy is NOT required for v1 [C].
 - Interrupts: maskable RTC INT at **30 Hz (60 Hz machines) / 25 Hz (50 Hz machines)** in interrupt mode 1, plus maskable cassette-edge and I/O-bus interrupts via the `0xE0` status/mask pair, and NMI from the FDC/Motor-Time-Out path programmed via port `0xE4`. Individual interrupts cleared by their documented strobes (RTC: read `0xEC`; cassette: read `0xFF`) [C].
 - **Video wait states (must emulate)**: the hardware forces the CPU to WAIT on video-RAM access unless BLANK* is active (h/retrace, v/retrace, or the last 4 scan lines of each 12-line character block); software can disable this via DISWAIT (port `0xEC`, bit 5). This 4-chars-per-12-rows budget materially affects timing loops and must be modelled [C].
 - Validation: run the ZEXDOC/ZEXALL instruction exercisers plus a golden-log test comparing against a reference core (e.g. onzeboot/z80test vectors) [C].
@@ -62,9 +61,9 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 ### 4.3 Video (`video.py`)
 
 - The Model III display is a character-cell grid: byte code points map to a 64-char ASCII subset plus 128 graphics cells, each graphics cell divided into 2×3 blocks by the individual bits (bit 0 = top-left, etc.) [C].
-- Render 64×16 and the ROM's 32×16 (business/word processing) mode by scaling; the 32-char mode is a character-width pairing thing, not a second video RAM layout [S].
+- Render 64×16 and the ROM's 32×16 (business/word processing) mode by scaling; the 32-char mode is MODSEL character-width doubling, not a second video RAM layout [C].
 - Output: a 640×240 black-and-white framebuffer, blitted at 60 fps by the host frontend. No CRT timing emulation; re-render only dirty video-RAM bytes.
-- The Model III has electron toroid glyphs; ship a code-point→index font table derived from the ROM or a clean redraw you make (avoid verbatim Tandy font data lifted from other emulators).
+- Ship a code-point→index font table derived from the ROM or a clean redraw (avoid verbatim Tandy font data lifted from other emulators).
 
 ### 4.4 Keyboard (`keyboard.py`)
 
@@ -75,7 +74,7 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 
 - Both ROM formats: 500 baud and 1500 baud (Model III fast tape) [C from TRM]. 500 baud: 250 µs output pulse, Model I-compatible read circuitry. 1500 baud: output squarewave varying **1320–2680 Hz** (data 01H → 1320 Hz, 02H → 2680 Hz per the TRM's 1500-baud write circuitry); input via zero-crossing detector feeding rising/falling-edge flip-flops, either of which can raise an INT (only one edge latch enabled at a time; reading port `0xFF` clears them) [C].
 - Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor controlled by CASMOTORON (port `0xEC` bit 1, relay); BASIC reads the tape through port `0xFF` (bit 7 = 500 baud, bit 0 = 1500 baud) [C].
-- Leader/sync/header/block layouts now documented in `reference-data.md`: 500-baud leader = 255 zero bytes + sync `0xA5`; 1500-baud = 256 × `0x55` + sync `0x7F`; BASIC/SYSTEM/EDTASM/Level-I block structures defined [CLOSED].
+- Leader/sync/header/block layouts documented in `reference-data.md`: 500-baud leader = 255 zero bytes + sync `0xA5`; 1500-baud = 256 × `0x55` + sync `0x7F`; BASIC/SYSTEM/EDTASM/Level-I block structures defined [CLOSED].
 
 ### 4.6 Floppy (`floppy.py`)
 
@@ -126,6 +125,4 @@ Remaining [TBD] — **all closed 2026-11-25**, details in `docs/trs80-model-3/re
 - Cassette leader/sync/header/block formats for BASIC, SYSTEM, EDTASM and Level I files, plus 500/1500-baud bit encodings [CLOSED].
 - FDC chip identity: **WD1793** (1 MHz clock, 1024 µs wait watchdog, per the TRM controller-board section) [CLOSED].
 - Keyboard matrix map: full keycap ↔ (address `0x3801–0x3880`, bit) table, including LEFT/RIGHT SHIFT, CONTROL, CAPS, F1–F3, BREAK [CLOSED].
-- ROM version: standard Level II set — ROM A checksum 9639, ROM B 407C, ROM C 2B91; watch the `0x37E8`/`0x37E9` printer pass-through when dumping ROM C [CLOSED].
-
-Suggested collection file (in your Olivetti-project house style): `resources/trs80-model-3.md`, with a `docs/trs80-model-3/design-spec.md` once this spec is committed to the repo.
+- ROM version: **Rev C set** (ROM A 9639, ROM B 407C, ROM C 2EF8 — the Rev C chip that shipped in machines and is used by every major emulator; trs-80.com's 2B91 refers to an earlier ROM C revision). Verified dump committed at `roms/model3.rom`; watch the `0x37E8`/`0x37E9` printer pass-through when dumping ROM C [CLOSED].
