@@ -68,18 +68,18 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 
 ### 4.4 Keyboard (`keyboard.py`)
 
-- 8×8 key matrix strobed by KYBD* at `0x3800–0x3BFF`; 8 row-select lines A0–A7 driven open-collector, matrix output CMOS-buffered back onto the bus. No port `0xFE` on the Model III [C].
+- 8×8 key matrix strobed by KYBD* at `0x3800–0x3BFF`; full keycap↔(address,bit) map in `reference-data.md` (e.g. ENTER/CLEAR/BREAK/arrows/SPACE at `0x3840`, LEFT/RIGHT SHIFT, CONTROL, CAPS, F1–F3 at `0x3880`) [C]. No port `0xFE` on the Model III [C].
 - Host frontend maps a host key event to (row, bit), so all 65 keys work incl. BREAK, four arrow keys, CLEAR. BREAK must deliver the ROM's expected key-matrix code and jump behaviour, not a hard CPU reset [S].
 
 ### 4.5 Cassette (`cassette.py`)
 
 - Both ROM formats: 500 baud and 1500 baud (Model III fast tape) [C from TRM]. 500 baud: 250 µs output pulse, Model I-compatible read circuitry. 1500 baud: output squarewave varying **1320–2680 Hz** (data 01H → 1320 Hz, 02H → 2680 Hz per the TRM's 1500-baud write circuitry); input via zero-crossing detector feeding rising/falling-edge flip-flops, either of which can raise an INT (only one edge latch enabled at a time; reading port `0xFF` clears them) [C].
 - Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor controlled by CASMOTORON (port `0xEC` bit 1, relay); BASIC reads the tape through port `0xFF` (bit 7 = 500 baud, bit 0 = 1500 baud) [C].
-- Leader/sync/header record layout still to be pinned from the ROM disassembly or tape-format docs [TBD v1].
+- Leader/sync/header/block layouts now documented in `reference-data.md`: 500-baud leader = 255 zero bytes + sync `0xA5`; 1500-baud = 256 × `0x55` + sync `0x7F`; BASIC/SYSTEM/EDTASM/Level-I block structures defined [CLOSED].
 
 ### 4.6 Floppy (`floppy.py`)
 
-- Disk controller registers at `0xF0–0xF3` (command/status, track, sector, data) with drive/density control at `0xF4`, plus NMI routing (INTRQ bit 7, Motor Time Out bit 6, via port `0xE4`) per the TRM's Floppy Controller Board section [C — register set confirmed; the exact FDC chip identity (WD1771 vs 1791) remains to be confirmed from the controller-board section].
+- Disk controller is a **WD1793** at ports `0xF0–0xF3` (command/status, track, sector, data) with drive/density control at `0xF4`, plus NMI routing via port `0xE4` (INTRQ bit 7, Motor Time Out bit 6). Clock 1 MHz; a hardware watchdog caps DRQ wait states at 1024 µs [C].
 - Events: single-density FM encoding, 35 tracks × 10 sectors × 256 bytes; sector reads/writes, plus track stepping. Needed v2 minimum: sector-level access; a later DMK-style flux image can be added if disk-copy protection matters.
 - Image formats at the host boundary: `JV1` (Model I/III SS DOS order), `JV3`, and `DMK` [C].
 
@@ -121,10 +121,11 @@ tests/  assets/
 
 Closed 2026-11-25 against the 1981 Technical Reference Manual (archive.org item `Model_III_Technical_Reference_Manual_1981_Tandy`): full I/O port and bit assignments, interrupt status/mask registers, NMI logic, RTC rate, video wait logic, cassette write data values. Extracted reference: `docs/trs80-model-3/port-tables.md` in this repo.
 
-Remaining [TBD]:
-- Cassette leader/sync/header record layout (ROM disassembly or tape-format docs).
-- Exact FDC chip identity on the Model III controller board (bit/register behaviour now confirmed either way).
-- Keyboard matrix (row, bit) ↔ keycap map (from ROM listing or service manual).
-- ROM dump version/checksum to standardise on, from trs-80.com's ROM hub.
+Remaining [TBD] — **all closed 2026-11-25**, details in `docs/trs80-model-3/reference-data.md`:
+
+- Cassette leader/sync/header/block formats for BASIC, SYSTEM, EDTASM and Level I files, plus 500/1500-baud bit encodings [CLOSED].
+- FDC chip identity: **WD1793** (1 MHz clock, 1024 µs wait watchdog, per the TRM controller-board section) [CLOSED].
+- Keyboard matrix map: full keycap ↔ (address `0x3801–0x3880`, bit) table, including LEFT/RIGHT SHIFT, CONTROL, CAPS, F1–F3, BREAK [CLOSED].
+- ROM version: standard Level II set — ROM A checksum 9639, ROM B 407C, ROM C 2B91; watch the `0x37E8`/`0x37E9` printer pass-through when dumping ROM C [CLOSED].
 
 Suggested collection file (in your Olivetti-project house style): `resources/trs80-model-3.md`, with a `docs/trs80-model-3/design-spec.md` once this spec is committed to the repo.
