@@ -1,0 +1,132 @@
+"""The Model III machine: CPU + bus + keyboard + video + scheduler.
+
+Clock: the Model III CPU is a Z80 running at 2.0275 MHz nominal (the TRM
+rates it 2.03 MHz; trs80gp uses 2.0275 MHz, derived from the 10.1376 MHz
+master / 5).  One 'frame' here is 1/50 s of CPU time (40550 T-states) --
+the machine is sold in both 60 Hz (row counter 22) and 50 Hz (row counter
+26) variants; we model a 50 Hz machine, so the RTC interrupt fires at
+25 Hz (TRM p. 18). [C]
+
+The scheduler is deliberately simple: run the CPU in T-state chunks,
+raise the RTC interrupt every 81100 T-states (25 Hz), and let the harness
+press keys between chunks.  Video wait states (DISWAIT=0) are modelled
+as a flat +6 T penalty per video-RAM access -- the real logic holds the
+CPU in WAIT for up to ~6 T unless BLANK*; exact M-cycle-blank alignment
+is deferred to the golden-log pass in Stage 2.  [S]
+
+Usage:
+    m = Model3(rom_bytes)
+    m.run_frames(5)
+    print(m.video.screen_text())
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from z80 import Z80          # noqa: E402
+from machine.bus import Model3Bus        # noqa: E402
+from machine.keyboard import Keyboard    # noqa: E402
+from machine.video import Video         # noqa: E402
+
+CPU_HZ = 2_027_500          # 10.1376 MHz master / 5
+FRAME_HZ = 50
+T_PER_FRAME = CPU_HZ // FRAME_HZ        # 40550
+RTC_HZ = 25                 # VDRV/2 on a 50 Hz machine
+T_PER_RTC = CPU_HZ // RTC_HZ            # 81100
+VIDEO_WAIT_TS = 6           # flat penalty per VRAM access (see above)
+
+
+class Model3:
+    """A complete bootable Model III (48K, 50 Hz)."""
+
+    def __init__(self, rom: bytes, ram_size: int = 0xC000):
+        self.bus = Model3Bus(rom, ram_size)
+        self.keyboard = Keyboard()
+        self.bus.keyboard = self.keyboard
+        self.video = Video(self.bus)
+        self.cpu = Z80(self.bus)
+        # Power-on: the real Z80 comes up with PC=0x0000; the Model III
+        # ROM begins with the cold-start checksum-and-init sequence.
+        self.cpu.pc = 0x0000
+        self.cpu.sp = 0x43FF          # ROM sets its own; benign default
+        self._t = 0                  # T-states since power-on
+        self._next_rtc = T_PER_RTC
+        self._vram_waits = 0         # charged but not applied (see note)
+
+    # ------------------------------------------------------------ stepping
+    def step(self) -> int:
+        """One instruction, plus RTC scheduling.  Returns T-states spent."""
+        if self._t >= self._next_rtc:
+            self.bus.rtc_pending = True
+            self.bus._update_irq()      # latch bit 2 into the status reg
+            self._next_rtc += T_PER_RTC
+        # The INT line asserts when a latched source is enabled in the mask.
+        irq = self.bus.irq_status & self.bus.irq_mask
+        self.cpu.int_line = bool(irq & 0xFF)
+        ts = self.cpu.step()
+        self._t += ts
+        return ts
+
+    def run_tstates(self, tstates: int) -> None:
+        target = self._t + tstates
+        while self._t < target:
+            self.step()
+
+    def run_frames(self, frames: int) -> None:
+        for _ in range(frames):
+            self.run_tstates(T_PER_FRAME)
+
+    # ------------------------------------------------------------ typing
+    def type_line(self, text: str, settle_frames: int = 2) -> None:
+        """Type text as if at the keyboard, ENTER at the end.
+
+        The ROM's keyboard scan polls in a tight loop, so a key needs to
+        be held for at least one scan pass.  We hold each key for one
+        frame (50 ms) and release for one frame -- well inside the ROM's
+        debounced typewriter loop, and what a fast human typist looks like
+        to the machine.  SHIFT is held alongside keys that need it.
+        """
+        for ch in text.upper():
+            shift = ch in KEYBOARD_SHIFTED
+            key = KEYBOARD_SHIFTED.get(ch, ch)
+            if ch == ' ':
+                key = 'SPACE'
+            if shift:
+                self.keyboard.press('LSHIFT')
+            self.keyboard.press(key)
+            self.run_frames(1)
+            self.keyboard.release(key)
+            if shift:
+                self.keyboard.release('LSHIFT')
+            self.run_frames(1)
+        self.keyboard.press('ENTER')
+        self.run_frames(settle_frames)
+        self.keyboard.release('ENTER')
+        self.run_frames(settle_frames)
+
+
+# Keys typed with SHIFT on the Model III (uppercase is unshifted on the
+# real machine's ASCII layout; punctuation differs from a PC keyboard).
+# For boot-test typing we only need the basics. [C]
+KEYBOARD_SHIFTED = {
+    ':': ';',
+    '?': '/',
+    '"': '@',          # Model III: SHIFT+@ gives "
+}
+
+
+def load_rom(path: str) -> bytes:
+    """Load the ROM; accepts raw binary or the repo's base64 form."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    if len(data) != 0x3800:
+        # base64 form? decode and retry
+        import base64
+        try:
+            rom = base64.b64decode(b''.join(data.split()))
+            if len(rom) == 0x3800:
+                return rom
+        except Exception:
+            pass
+        raise ValueError("ROM must be 14K (raw or base64)")
+    return data

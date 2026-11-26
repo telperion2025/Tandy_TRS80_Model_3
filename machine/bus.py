@@ -1,0 +1,242 @@
+"""Model III system bus: memory map, I/O ports, interrupt latches.
+
+Implements the map from docs/trs80-model-3/port-tables.md (TRM p. 14 ff.):
+
+    0x0000-0x37E7  ROM (14K Rev C set; 0x37E8/E9 are printer aliases)
+    0x37E8/0x37E9  line-printer status (read) -- deleted from the ROMC* strobe
+    0x3800-0x3BFF  keyboard (KYBD*; address bits 0-2..7 select the row,
+                   data bits the column; open-collector: pressed = 0)
+    0x3C00-0x3FFF  video RAM (VID*)
+    0x4000-0xFFFF  RAM (16K stock; we fit 48K -- jumper S-T/R-P/EE-FF machines)
+
+I/O ports 0xE0/0xE4/0xE8-0xEB/0xEC/0xF0-0xF4/0xF8/0xFF per the port table.
+There is no port 0xFE on the Model III.
+
+Stage 1 scope (honest): RS-232, FDC and cassette are stubs that return sane
+idle values; they get real logic in Stages 2/4.  The interrupt latches and
+mask register are real because the ROM's boot-time keyboard polling and the
+RTC-driven clock depend on them.  [C] marks confidence per house convention.
+"""
+from z80 import Bus
+
+
+class Model3Bus(Bus):
+    """The Model III address space, separate from the CPU core."""
+
+    def __init__(self, rom: bytes, ram_size: int = 0xC000):
+        # 14K ROM image, already the verified Rev C binary.
+        assert len(rom) == 0x3800, "Model III ROM must be exactly 14K"
+        self.rom = rom
+        # RAM from 0x4000 up; 16K stock, 48K is the common fitted maximum.
+        self.ram = bytearray(ram_size)
+        # Video RAM is its own 1K window (VID* strobe), readable as memory.
+        self.vram = bytearray(0x400)
+        # Keyboard matrix state lives in the Keyboard object; the bus holds
+        # a reference so reads at 0x3800-0x3BFF can interrogate it.
+        self.keyboard = None          # set by Model3 after construction
+
+        # --- interrupt state (port 0xE0) -----------------------------------
+        # status bits per TRM p. 21: 1 = interrupting.
+        self.irq_status = 0x00        # latched requests
+        self.irq_mask = 0x00          # written to 0xE0; 1 = enabled
+
+        # --- NMI state (port 0xE4) -----------------------------------------
+        self.nmi_mask = 0x00          # bit 7 ENINTRQ, bit 6 ENDRQ
+        self.motor_timeout = False    # FDC watchdog; Stage 4 wires the FDC
+        self.front_panel_reset = False
+
+        # --- machine-mode latch (port 0xEC write, mirrored in 0xFF reads) --
+        self.diswait = False         # 1 = video wait states disabled
+        self.enextio = False
+        self.enaltset = False         # alternate character set
+        self.modsel = False           # 1 = 32-char mode
+        self.cas_motor = False
+
+        # --- printer --------------------------------------------------------
+        # No printer attached: BUSY=0, OUTPAPER=0, UNIT SELECT=0, FAULT=0.
+        # (The ROM only polls this if asked to print; zeros are benign.) [C]
+        self.printer_status = 0x00
+        self.printer_output = []       # captured bytes, for tests/debug
+
+        # --- cassette -------------------------------------------------------
+        self.cas_in_bit500 = 0         # 500-baud input level (bit 7 of 0xFF)
+        self.cas_in_bit1500 = 0        # 1500-baud input level (bit 0)
+        self.cas_out = 0
+
+        # --- FDC (WD1793) stub ------------------------------------------------
+        # Status register power-on state: type I idle = 0x00 ready.
+        self.fdc = None               # Stage 4 object
+
+        # --- RTC --------------------------------------------------------------
+        # Set by Model3.tick_rtc(); read as status bit 2 of port 0xE0,
+        # cleared by any read of port 0xEC.
+        self.rtc_pending = False
+
+    # ------------------------------------------------------------------ read
+    def read(self, addr: int) -> int:
+        addr &= 0xFFFF
+        if addr < 0x37E8:
+            return self.rom[addr]
+        if addr in (0x37E8, 0x37E9):
+            # Memory-mapped alias of port 0xF8 (LPIN*); deleted from ROMC*.
+            return self.printer_status
+        if addr < 0x3800:
+            # 0x37EA-0x37FF: still ROM.  Only the two printer-alias
+            # addresses are deleted from the ROMC* strobe -- the ROM's
+            # own CPRMPT message ("Cass?") lives at 0x37F6-0x37FD and
+            # the boot code reads it right off the top of the 14K image.
+            # (We previously let these addresses fall through to the RAM
+            # branch with a negative index, silently returning zeros --
+            # the "Cass?" prompt never printed because of it.)  [C]
+            return self.rom[addr]
+        if 0x3800 <= addr < 0x3C00:
+            return self._read_keyboard(addr)
+        if 0x3C00 <= addr < 0x4000:
+            return self.vram[addr - 0x3C00]
+        return self.ram[addr - 0x4000]
+
+    # ----------------------------------------------------------------- write
+    def write(self, addr: int, value: int) -> None:
+        addr &= 0xFFFF
+        value &= 0xFF
+        if addr < 0x3800:
+            return                     # ROM: writes are silently ignored
+        if 0x3800 <= addr < 0x3C00:
+            return                     # keyboard: read-only strobe
+        if 0x3C00 <= addr < 0x4000:
+            self.vram[addr - 0x3C00] = value
+            return
+        self.ram[addr - 0x4000] = value
+
+    # ------------------------------------------------------------- keyboard
+    def _read_keyboard(self, addr: int) -> int:
+        """KYBD* read.  The low 8 address bits select the row via a
+        one-of-eight decoder: 0x3801=row0 (@-G) .. 0x3880=row7 (shifts).
+        Any address with a non-power-of-two pattern (or 0x3800 itself)
+        selects no row and reads 0x00.  Polarity: a PRESSED key reads as
+        a SET bit -- proven from the ROM's own scan loop at 0x33BF:
+        `ld a,(bc) / ld e,a / xor (hl) / and e / jr nz,KEYDWN`, where the
+        AND detects newly-set bits as key-downs, and the arrow/CONTROL
+        test `bit 4,(hl) / jr z` treats a set bit as pressed.  [C]
+        (The port-tables note "open-collector pull-down" describes the
+        electrical drive, not the read-back bit sense.)"""
+        if self.keyboard is None:
+            return 0x00
+        rowbits = addr & 0xFF
+        if rowbits == 0 or (rowbits & (rowbits - 1)) != 0:
+            return 0x00
+        row = rowbits.bit_length() - 1  # 1->0, 2->1, ... 128->7
+        return self.keyboard.rows[row] & 0xFF   # set bit = key held down
+
+    # ---------------------------------------------------------------- I/O in
+    def port_in(self, port: int) -> int:
+        port &= 0xFF
+        if port == 0xE0:
+            # RDINTSTATUS* is ACTIVE LOW: a CLEAR bit means "source inter-
+            # rupting", an idle machine reads 0xFF.  Proof from the ROM's
+            # own POLL handler at 0x35C2: `in a,(maskprt) / rra / jp nc,...`
+            # dispatches to each handler when its bit is CLEAR, and falls
+            # out to NOPOLL when every bit is SET.  (The TRM p.21 note
+            # "1 = interrupting" in our port-tables doc has the sense
+            # inverted -- to be corrected there too.)  [C]
+            return 0xFF ^ (self.irq_status & 0x7F)
+        if port == 0xE4:
+            # Active low: bit 7 FDC INT (0=req), bit 6 motor timeout,
+            # bit 5 front-panel reset (0 = true).
+            v = 0xFF
+            if self.fdc and self.fdc.intrq:
+                v &= ~0x80
+            if self.motor_timeout:
+                v &= ~0x40
+            if self.front_panel_reset:
+                v &= ~0x20
+            return v
+        if port == 0xE8:
+            return 0x00                # modem status: idle [S]
+        if port == 0xEA:
+            return 0x00                # UART status: idle [S]
+        if port == 0xEB:
+            return 0x00                # UART receive: empty [S]
+        if port == 0xEC:
+            # RTCIN*: reading clears the RTC interrupt latch.
+            self.rtc_pending = False
+            self._update_irq()
+            return 0xFF                # no meaningful data on this read
+        if 0xF0 <= port <= 0xF3:
+            return self._fdc_read(port)
+        if port == 0xF8:
+            return self.printer_status
+        if port == 0xFF:
+            # CASIN*: bit 7 = 500-baud input, bit 0 = 1500-baud input,
+            # bits 5-1 mirror the mode latch.  Reading also clears the
+            # 1500-baud cassette interrupt latches (bits 0/1 of status).
+            self.irq_status &= ~0x03
+            self._update_irq()
+            v = (self.cas_in_bit500 << 7) | (self.cas_in_bit1500 & 1)
+            v |= (0x20 if self.diswait else 0)
+            v |= (0x10 if self.enextio else 0)
+            v |= (0x08 if self.enaltset else 0)
+            v |= (0x04 if self.modsel else 0)
+            v |= (0x02 if self.cas_motor else 0)
+            return v
+        return 0xFF                    # unmapped: open bus,.Model III floats high [S]
+
+    # --------------------------------------------------------------- I/O out
+    def port_out(self, port: int, value: int) -> None:
+        port &= 0xFF
+        value &= 0xFF
+        if port == 0xE0:
+            self.irq_mask = value
+            self._update_irq()
+        elif port == 0xE4:
+            self.nmi_mask = value       # Stage 4 wires FDC -> NMI
+        elif port == 0xE8:
+            pass                       # UART master reset [S]
+        elif port == 0xE9:
+            pass                       # baud-rate load [S]
+        elif port == 0xEA:
+            pass                       # UART/modem control [S]
+        elif port == 0xEB:
+            pass                       # UART transmit [S]
+        elif port == 0xEC:
+            # MOD OUT latch (TRM p. 20).
+            self.diswait = bool(value & 0x20)
+            self.enextio = bool(value & 0x10)
+            self.enaltset = bool(value & 0x08)
+            self.modsel = bool(value & 0x04)
+            self.cas_motor = bool(value & 0x02)
+        elif 0xF0 <= port <= 0xF3:
+            self._fdc_write(port, value)
+        elif port == 0xF4:
+            pass                        # DRVSEL: Stage 4
+        elif port == 0xF8:
+            self.printer_output.append(value)
+        elif port == 0xFF:
+            self.cas_out = value        # cassette output level (Stage 2)
+
+    # ---------------------------------------------------------------- helpers
+    def _fdc_read(self, port):
+        if self.fdc:
+            return self.fdc.read(port - 0xF0)
+        # No controller fitted: the data bus floats high on the Model III,
+        # so the CPU reads 0xFF from every WD1793 port.  This is what the
+        # ROM's disk probe at 0x3492 relies on: `in a,(0xF0) / inc a /
+        # jp z,CASMSG` -- 0xFF+1 wraps to 0, Z is set, and the boot goes
+        # straight to the cassette prompt with no 65535-iteration timeout.
+        # (Returning 0x00 here made the ROM believe a controller existed
+        # and grind through two ~6 s restore-wait loops on every boot.)
+        # [C]
+        return 0xFF
+
+    def _fdc_write(self, port, value):
+        if self.fdc:
+            self.fdc.write(port - 0xF0, value)
+
+    def _update_irq(self):
+        """Recompute irq_status from sources.  The mask register only gates
+        the INT line (which the Model3 scheduler watches), not the status
+        read-back."""
+        if self.rtc_pending:
+            self.irq_status |= 0x04
+        else:
+            self.irq_status &= ~0x04

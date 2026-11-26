@@ -2,6 +2,12 @@
 
 Extracted verbatim in substance from the *Model III Technical Reference Manual* (1981, Tandy, Cat. No. 26-2109), archive.org item `Model_III_Technical_Reference_Manual_1981_Tandy` (djvu full text). Page numbers per the manual. This file closes the [TBD] blockers in `design-spec.md` §3 and §7.
 
+> **Stage 1 corrections** (verified against actual Rev C ROM behaviour on the
+> emulator, 2026-11): see "Stage 1 hardware corrections" at the end —
+> interrupt-status port 0xE0 reads are **active low**, and keyboard row reads
+> return pressed keys as **set bits**. Those findings override the manual's
+> wording where noted.
+
 ## Memory map (p. 14)
 
 | Range | Contents | Size |
@@ -42,7 +48,7 @@ Total ROM = 14K (8K + 4K + 2K).
 
 Note: there is **no port 0xFE** on the Model III. Keyboard reads use memory address `0x3800–0x3BFF` only (an 8×8 matrix strobed by KYBD*; addresses feed the key rows, open-collector driven, CMOS received) (p. 17).
 
-### Interrupt status (0xE0 read) — 1 = interrupting (p. 21)
+### Interrupt status (0xE0 read) — manual wording: 1 = interrupting (p. 21); see correction: actually active LOW
 
 - Bit 6: RS-232 error int; bit 5: RS-232 receive; bit 4: RS-232 transmit; bit 3: I/O Bus int; bit 2: RTC int; bit 1: cassette 1500-baud falling-edge int; bit 0: cassette 1500-baud rising-edge int.
 
@@ -83,3 +89,33 @@ NMI on the expansion/disk path only: programmed via port `0xE4` — bit 7 FDC in
 ## Printer (p. 18)
 
 Status lines fully buffered (LS244 U95); general-purpose 8-bit parallel port possible. Data latched LS273 U94, one-shot strobe.
+
+## Stage 1 hardware corrections (verified against Rev C ROM, 2026-11)
+
+Emulator-verified findings that correct or sharpen the manual text above.
+Confidence marks: [C] = confirmed by ROM disassembly + emulator run; [S] =
+strong inference, hardware confirmation pending.
+
+1. **Interrupt status (0xE0 read) is ACTIVE LOW** [C]. The ROM's interrupt
+   dispatcher POLL at `0x35C2` does `in a,(0E0h) / rra / jp nc,handler` —
+   it dispatches on *clear* bits, and an idle (no-interrupt) machine reads
+   `0xFF`. The manual's p. 21 "1 = interrupting" wording describes the
+   latch inputs, not the buffered read-back. Emulator: bus returns
+   `0xFF ^ (irq_status & 0x7F)`; the mask register stays active-high
+   internally and INT = `bool(irq_status & irq_mask)`.
+
+2. **Keyboard row reads: pressed = SET bit** [S]. The Model III reads the
+   matrix through an inverting buffer, so a held key reads back as a set
+   bit (idle rows read `0x00`, not `0xFF`). Proven end-to-end by the ROM
+   scan/decode (KLOOP1 at `0x33BF`, change-detect via the per-row rollover
+   table at `0x4036`, KEYDWN debounce+decode at `0x33F8`, key-code table at
+   `0x3045+`) working against this polarity for every tested key.
+
+3. **`0x37E8`/`0x37E9` read `0xFF` with no printer** [C]. They are the
+   deleted-address printer aliases (port 0xF8); with no printer attached
+   the lines float high. The rest of ROM C `0x37EA–0x37FF` reads as normal
+   ROM bytes (the `Cass?` message lives at `0x37F6`), *not* as RAM.
+
+4. **FDC stub reads `0xFF` (floating bus)** [C]. With no WD1793 attached,
+   the cold-boot probe at `0x3492` (`in a,(F0h) / inc a / jp z,CASMSG`)
+   falls through to the `Cass?` prompt, exactly as a diskless machine.

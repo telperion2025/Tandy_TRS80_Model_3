@@ -55,8 +55,9 @@ class CpmBus(Bus):
         pass
 
 
-def run(path, max_steps=None):
+def run(path, max_steps=None, load=None, save=None):
     # Load the image at the standard CP/M TPA base and set up the machine.
+    import pickle
     bus = CpmBus()
     with open(path, "rb") as f:
         image = f.read()
@@ -67,6 +68,16 @@ def run(path, max_steps=None):
     cpu.sp = 0x0000          # first PUSH wraps to 0xFFFE/0xFFFF
 
     steps = 0
+    if load:
+        # Resume from a checkpoint written by an earlier chunk.  A full
+        # ZEX pass takes tens of minutes in pure Python, far beyond a
+        # single shell timeout; chunked resume makes it practical. [S]
+        with open(load, "rb") as f:
+            st = pickle.load(f)
+        for k, v in st["cpu"].items():
+            setattr(cpu, k, v)
+        bus.ram = bytearray(st["ram"])
+        steps = st["steps"]
     while True:
         # BDOS hook: CP/M programs CALL 0x0005; we spot the PC *arriving*
         # there right after the CALL is executed and emulate the service.
@@ -102,6 +113,20 @@ def run(path, max_steps=None):
         steps += 1
         if max_steps and steps >= max_steps:
             print("\n[step limit %d reached]" % max_steps)
+            if save:
+                # Only the scalar architectural state: the table dict and
+                # per-opcode handler closures are rebuilt by the constructor.
+                keys = ("a", "f", "b", "c", "d", "e", "h", "l",
+                        "a_", "f_", "b_", "c_", "d_", "e_", "h_", "l_",
+                        "ix", "iy", "sp", "pc", "i", "r", "im",
+                        "iff1", "iff2", "int_line", "nmi_line", "halted",
+                        "_pfx", "_disp_used", "_ei_pending", "_ei_waited",
+                        "_and_h", "_last_ts_extra")
+                st = {"cpu": {k: cpu.__dict__[k] for k in keys},
+                      "ram": bytes(bus.ram), "steps": steps}
+                with open(save, "wb") as f:
+                    pickle.dump(st, f)
+                print("[checkpoint saved to %s]" % save)
             return 1
 
 
@@ -109,5 +134,13 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(__doc__)
         sys.exit(2)
-    limit = int(sys.argv[2]) if len(sys.argv) > 2 else None
-    sys.exit(run(sys.argv[1], limit))
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("binary")
+    ap.add_argument("max_steps", nargs="?", type=int, default=None)
+    ap.add_argument("--save", default=None,
+                    help="pickle a resumable checkpoint at the step limit")
+    ap.add_argument("--load", default=None,
+                    help="resume from a checkpoint file")
+    a = ap.parse_args()
+    sys.exit(run(a.binary, a.max_steps, load=a.load, save=a.save))

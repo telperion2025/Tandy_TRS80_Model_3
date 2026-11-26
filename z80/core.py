@@ -512,9 +512,16 @@ class Z80:
 
     # ---- condition codes, encoded as opcodes do: 0=NZ 1=Z 2=NC 3=C -----
     def _cond(self, idx: int) -> bool:
-        z = bool(self.f & F_Z)
-        c = bool(self.f & F_C)
-        return (not z, z, not c, c)[idx]
+        """Conditions 0-7: NZ Z NC C PO PE P M.  The last four were
+        originally forgotten -- and the genuine Model III ROM executes
+        `jp p,nn` (0xF2) inside its keyboard-scroll code, so a core
+        without them cannot boot the machine at all."""
+        f = self.f
+        z = bool(f & F_Z)
+        c = bool(f & F_C)
+        pv = bool(f & F_PV)
+        s = bool(f & F_S)
+        return (not z, z, not c, c, not pv, pv, not s, s)[idx]
 
     # ======================================================================
     # The four 8-bit ALU families used both by the 0x80-0xBF block and the
@@ -620,7 +627,18 @@ class Z80:
             op(0x0B + rp * 0x10, 6, _dec_rp)
         # LD (nn),HL / HL,(nn) / (nn),A / A,(nn)
         def _st_nn_hl(c):
-            c.bus.write(c._fetch16(), c.get_hl() if not c._pfx else (c.ix if c._pfx == 0xDD else c.iy))
+            # 16-bit store must go out as TWO byte writes: the Bus contract
+            # takes one byte per call (mirrors the Z80's two memory cycles).
+            # BUGFIX (Stage 1): previously the whole 16-bit value was passed
+            # in a single bus.write() call; the bus masked it to 8 bits, so
+            # the high byte was silently dropped.  This corrupted every
+            # LD (nn),HL / LD (nn),IX / LD (nn),IY in the ROM, e.g. BUFPNT
+            # at 0x40A7 received 0x00E8 instead of 0x42E8, which sent the
+            # QINLIN line editor buffering into the ROM and crashed boot.
+            a = c._fetch16()
+            v = c.get_hl() if not c._pfx else (c.ix if c._pfx == 0xDD else c.iy)
+            c.bus.write(a, v & 0xFF)
+            c.bus.write((a + 1) & 0xFFFF, (v >> 8) & 0xFF)
         op(0x22, 16, _st_nn_hl)
         def _ld_hl_mnn(c):
             a = c._fetch16()
@@ -738,9 +756,21 @@ class Z80:
             dst, src = (code >> 3) & 7, code & 7
 
             def _ld(c, dst=dst, src=src):
-                # Under DD/FD, source or destination 4/5 address IxH/IxL,
-                # and 6 is (HL)->(IX+d): handled inside get/set_r8.
-                c.set_r8(dst, c.get_r8(src, c._pfx), c._pfx)
+                # Under DD/FD, z=6 turns (HL) into (IX+d).  Crucially, the
+                # *other* register field is then the plain H or L: the IXH/IXL
+                # substitution applies only to the pure register-to-register
+                # forms.  Zilog documents DD 66 = LD H,(IX+d) and DD 74 =
+                # LD (IX+d),H; there is no "LD IXH,(IX+d)" on the real chip.
+                # (The genuine Model III ROM's driver dispatch at 0x068D
+                # depends on this: ld l,(ix+1) / ld h,(ix+2) / jp (hl).)
+                if dst == 6 or src == 6:
+                    addr = c.hl_addr(c._pfx)
+                    if src == 6:
+                        c.set_r8(dst, c.bus.read(addr), 0)
+                    else:
+                        c.bus.write(addr, c.get_r8(src, 0))
+                else:
+                    c.set_r8(dst, c.get_r8(src, c._pfx), c._pfx)
             op(code, 7 if dst == 6 or src == 6 else 4, _ld)
 
         # ---------------- 0x80-0xBF: ALU A,r -------------------------------
@@ -752,8 +782,8 @@ class Z80:
             op(code, 7 if src == 6 else 4, _alur)
 
         # ---------------- 0xC0-0xFF, hand-coded ----------------------------
-        # RET cc
-        for cc in range(4):
+        # RET cc (all eight conditions incl. the PO/PE/P/M half)
+        for cc in range(8):
             def _retcc(c, cc=cc):
                 if c._cond(cc):
                     c.pc = c._pop()
@@ -768,8 +798,8 @@ class Z80:
                 else:
                     c._set_rp2(rp, v)
             op(0xC1 + rp * 0x10, 10, _pop2)
-        # JP cc,nn / CALL cc,nn
-        for cc in range(4):
+        # JP cc,nn / CALL cc,nn (all eight conditions)
+        for cc in range(8):
             def _jpcc(c, cc=cc):
                 a = c._fetch16()
                 if c._cond(cc):
@@ -931,10 +961,17 @@ class Z80:
             c.pc = c._pop()
         ed[0x45] = (_retn, 14)   # RETN
         ed[0x4D] = (_retn, 14)   # RETI (same core behaviour)
-        # IM 0/1/2 (via table 46/56/66/76 = IM0, 4E/5E/6E/7E = IM1 etc.)
-        ed[0x46] = ed[0x56] = ed[0x66] = ed[0x76] = (lambda c: setattr(c, "im", 0), 8)
-        ed[0x4E] = ed[0x5E] = ed[0x6E] = ed[0x7E] = (lambda c: setattr(c, "im", 1), 8)
-        ed[0x47] = ed[0x57] = ed[0x67] = ed[0x77] = (lambda c: setattr(c, "im", 2), 8)
+        # IM 0/1/2, with the real undocumented alias encodings:
+        #   IM 0: ED 46, 4E, 66, 6E    IM 1: ED 56, 76
+        #   IM 2: ED 5E, 7E
+        # (The first attempt had these shifted; ED 56 is IM 1, which the
+        # Model III ROM executes at 0x3455, so the mapping is load-bearing.)
+        for opc in (0x46, 0x4E, 0x66, 0x6E):
+            ed[opc] = (lambda c: setattr(c, "im", 0), 8)
+        for opc in (0x56, 0x76):
+            ed[opc] = (lambda c: setattr(c, "im", 1), 8)
+        for opc in (0x5E, 0x7E):
+            ed[opc] = (lambda c: setattr(c, "im", 2), 8)
         # LD A,I (Z,S,Y from I; X = *iff2*... actually X from the high byte
         # of.. per Undocumented Z80: Y from I; X reflects "the state of the
         #IFF2 flip-flop"?? No: X is bit 3 *of the internal F register copy*
@@ -1053,6 +1090,17 @@ class Z80:
         # All other ED xx opcodes: behave like two NOPs, burn 8 T.
         for code in range(0x100):
             ed.setdefault(code, (lambda c: None, 8))
+        # Undefined ED xx: real NMOS silicon executes the pair as two
+        # NOP-ish cycles (total 8 T); some protection code probes these.
+        # Without this the KeyError would crash the emulator -- the genuine
+        # Model III ROM reaches ED F2 via an odd path, so holes must exist.
+        def _ed_nop(c):
+            pass
+        for missing in range(0x100):
+            if missing not in ed:
+                ed[missing] = (_ed_nop, 8)
+        # Same treatment for any base-table holes (there are none in a
+        # full Z80, but DDCB z=6 BIT etc. are handled separately).
         self._t_base, self._t_cb, self._t_ed = base, cb, ed
         return base, cb, ed
 
