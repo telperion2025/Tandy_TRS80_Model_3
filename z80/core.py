@@ -365,8 +365,17 @@ class Z80:
             diff |= 0x60
         if n_in:
             r = (a - diff) & 0xFF
-            c_out = c_in                      # C unchanged after subtract
-            h_out = lo > 9                    # borrow out of the low nibble
+            # BUGFIX (code review, 2026-11-27): the subtract branch kept
+            # C unchanged and computed H as "lo > 9".  Both are wrong.
+            # Per the ZEXALL-validated DAA table (openMSX table builder,
+            # hardware-verified on an MSX2, and hap's equivalent direct
+            # form): C_out = C_in or original A > 0x99 (the 0x60 adjust
+            # sets carry in BOTH directions), and H_out = H_in and the
+            # ORIGINAL low nibble <= 5 (a borrow out of bit 3 happened
+            # iff the nibble could not give up a 6).  Verified against
+            # the full 2048-entry table after the fix. [C]
+            c_out = c_in or a > 0x99
+            h_out = h_in and lo <= 5
         else:
             r = (a + diff) & 0xFF
             c_out = c_in or a > 0x99
@@ -648,13 +657,17 @@ class Z80:
         def _st_nn_a(c): c.bus.write(c._fetch16(), c.a)
         def _ld_a_mnn(c): c.a = c.bus.read(c._fetch16())
         op(0x32, 13, _st_nn_a); op(0x3A, 13, _ld_a_mnn)
-        # ADD HL,rp (flags: only C and H; S/Z/PV/N preserved!)
+        # ADD HL,rp — real Z80: H/C from the add, N CLEARED, S/Z/PV preserved.
+        # BUGFIX (code review, 2026-11-27): F_N was previously kept in the
+        # survive-mask, i.e. ADD HL,rp preserved N. Real silicon clears it.
+        # BASIC's FIN *10 chain (ADD HL,HL / ADD HL,DE) relies on N state
+        # (e.g. before a later DAA/SBC path), so a stale N corrupts parsing.
         for src in range(4):
             def _add_hl(c, src=src):
                 a = c._get_rr(2, c._pfx)
                 b = c._get_rr(src, 0)
                 r = a + b
-                f = c.f & (F_S | F_Z | F_PV | F_N)   # these survive
+                f = c.f & (F_S | F_Z | F_PV)   # these survive; N is CLEARED
                 if r > 0xFFFF:
                     f |= F_C
                 if (a & 0x0FFF) + (b & 0x0FFF) > 0x0FFF:
@@ -694,8 +707,13 @@ class Z80:
             c.f = (c.f & (F_S | F_Z | F_PV)) | F_C | (c.a & 0x28)
         def _ccf(c):
             # C:=not C, H:=old C, N:=0; Y/X from A
+            # BUGFIX (code review, 2026-11-27): the new carry was set to the
+            # OLD carry (`| carry`), i.e. CCF was a no-op on C. Real Z80
+            # complements it. This broke the Model III CHRGTR tail
+            # (cp '0' / ccf / inc a / dec a / ret), so every numeric char
+            # classified as "not a term start" and `PRINT 9` gave ?SN Error.
             carry = 1 if c.f & F_C else 0
-            c.f = (c.f & (F_S | F_Z | F_PV)) | carry | (c.a & 0x28)
+            c.f = (c.f & (F_S | F_Z | F_PV)) | (1 - carry) | (c.a & 0x28)
             if carry:
                 c.f |= F_H
         op(0x37, 4, _scf); op(0x3F, 4, _ccf)

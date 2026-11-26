@@ -1,8 +1,10 @@
 """Model III keyboard matrix (TRM p. 17; map from reference-data.md §3).
 
 Eight rows, selected by address 0x3800 + (1<<row); eight columns returned
-as data bits.  We store rows[row] as a bitmask of PRESSED columns (set=down)
-and the bus inverts it to the open-collector read (0 = pressed).
+as data bits.  We store rows[row] as a bitmask of PRESSED columns and the
+bus returns it AS IS: on the Model III a pressed key reads as a SET bit
+(ROM scan: `bit n,(hl)` / `jr z` treats clear as up).  Verified against the
+real ROM decode walk during Stage 1.  [C]
 
 Layout (row select address -> bit 1..128):
 
@@ -65,10 +67,10 @@ class Keyboard:
     def press(self, name): self.set_key(name, True)
     def release(self, name): self.set_key(name, False)
 
-    def tap(self, name, hold_steps: int = 1):
-        """Convenience: press now; caller releases after hold_steps of
-        whatever scheduling unit it uses.  For scripted typing use
-        Model3.type() instead, which handles the ROM's scan loop."""
+    def tap(self, name):
+        """Press; the caller releases after however long it wants.  For
+        scripted line typing use Model3.type_line(), which paces keys
+        against the ROM's interrupt-driven scan."""
         self.press(name)
 
     def clear(self):
@@ -86,24 +88,11 @@ class Keyboard:
             r, b = KEY_MATRIX[n]
             self.rows[r] |= b
         keys = sorted(self._down)
-        for i in range(len(keys)):
-            for j in range(i + 1, len(keys)):
-                for k in range(j + 1, len(keys)):
-                    r1, b1 = KEY_MATRIX[keys[i]]
-                    r2, b2 = KEY_MATRIX[keys[j]]
-                    r3, b3 = KEY_MATRIX[keys[k]]
-                    # rows r2,r3 sharing a column with r1's column? The
-                    # ghost closes at (row of one key, column of another)
-                    # when the rectangle's other two corners exist.
-                    # General rule: ghost at (r2, b3) if (r2,b2),(r3,b2? )..
-                    # Simplest faithful form: for any two keys sharing a
-                    # row and a third sharing a column with one of them,
-                    # the fourth corner reads pressed.
-                    pass
         # A full N-key ghost model is combinatorial; the practical artefact
         # everyone cites (F+G+O -> N ghost) comes from: two keys in one row
         # (F,G row0) + one key in another row sharing a column (O row1
         # col7): the ghost is (row1, col of G) etc.  Implement pairwise:
+        # for every rectangle with three real corners, close the fourth.
         for a in keys:
             for b in keys:
                 if a == b:

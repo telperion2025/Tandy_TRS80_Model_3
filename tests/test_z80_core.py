@@ -16,6 +16,7 @@ import os
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from z80 import Z80, Bus  # noqa: E402
+from z80.core import F_C, F_N, F_H  # noqa: E402
 
 FAILURES = []
 
@@ -257,6 +258,55 @@ check("JR taken T-states", t, 12)
 # (JR NZ,0 would be taken and cost 12 T instead).
 c = Z80(); load(c, 0x8100, [0x28, 0x00]); t = c.step()         # JR Z,0 not taken
 check("JR not-taken T-states", t, 7)
+
+# ---- ------------------------------------------------------------------
+# Regression tests for bugs found in the 2026-11-27 code review. Each one
+# broke the real Model III ROM before its fix (see core.py BUGFIX comments).
+# ------------------------------------------------------------------------
+print("Review regression tests")
+
+# CCF must COMPLEMENT carry (was: a no-op on C). The ROM's CHRGTR tail
+# (1D8B: cp '0' / ccf / inc a / dec a / ret) relies on it to classify a
+# numeric char, so a broken CCF turned `PRINT 9` into ?SN Error.
+c = Z80(); load(c, 0x8200, [0x37, 0x3F])                        # SCF; CCF
+c.step(); c.step()
+check("CCF complements set carry", c.f & F_C, 0)
+c = Z80(); load(c, 0x8200, [0x3F])                              # CCF from C=0
+c.step()
+check("CCF complements clear carry", c.f & F_C, F_C)
+# INC/DEC must preserve the carry CCF just set (Z80 INC/DEC never touch C)
+c = Z80(); load(c, 0x8200, [0x3E, 0x39, 0x3F, 0x3C, 0x3D])      # ld a,9; ccf; inc a; dec a
+c.step(); c.step(); c.step(); c.step()
+check("INC/DEC preserve carry", c.f & F_C, F_C)
+# CHRGTR tail replica: '9' must return C=1 (numeric term), 0x0D C=0
+for ch, want in ((0x39, F_C), (0x0D, 0)):
+    c = Z80(); load(c, 0x8200, [0x3E, ch, 0xFE, 0x30, 0x3F, 0x3C, 0x3D])
+    for _ in range(6):
+        c.step()
+    check(f"CHRGTR tail classifies {ch:02X}", c.f & F_C, want)
+
+# DAA subtract branch (N=1): C must come from ORIGINAL a > 0x99 and H from
+# h_in and lo <= 5. Full 2048-entry table verified against the openMSX DAA
+# builder during the review; 9A/66/B6 was one of the previously-wrong rows.
+# 9A - 06 - 60 = 34, carry stays set; H clears (lo was > 5)
+c = Z80(); c.a = 0x9A; c.f = F_N | F_C | F_H
+load(c, 0x8200, [0x27]); c.step()
+check("DAA sub-branch 9A/66/B6 A", c.a, 0x34)
+check("DAA sub-branch 9A/66/B6 flags", c.f & (F_C | F_N | F_H), F_C | F_N)
+# 00 - 60 = A0, carry stays set (this row had kept C=hi-only before)
+c = Z80(); c.a = 0x00; c.f = F_N | F_C
+load(c, 0x8200, [0x27]); c.step()
+check("DAA sub-branch 00/46/B6 A", c.a, 0xA0)
+check("DAA sub-branch 00/46/B6 flags", c.f & (F_C | F_N | F_H), F_C | F_N)
+
+# ADD HL,rp must CLEAR N (was: preserved). FIN's *10 chain
+# (ADD HL,HL / ADD HL,DE) runs while N may be set from earlier code.
+c = Z80()
+load(c, 0x8200, [0x3E, 0x05, 0xD6, 0x01, 0x21, 0x34, 0x12, 0x09])
+for _ in range(5):
+    c.step()
+check("ADD HL,rp clears N", c.f & F_N, 0)
+check("ADD HL,rp result", c.get_hl(), 0x1234)
 
 # ----------------------------------------------------------------------------
 # Interrupts: EI delay, IM1 vector, HALT wake

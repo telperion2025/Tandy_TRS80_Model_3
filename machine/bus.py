@@ -5,7 +5,7 @@ Implements the map from docs/trs80-model-3/port-tables.md (TRM p. 14 ff.):
     0x0000-0x37E7  ROM (14K Rev C set; 0x37E8/E9 are printer aliases)
     0x37E8/0x37E9  line-printer status (read) -- deleted from the ROMC* strobe
     0x3800-0x3BFF  keyboard (KYBD*; address bits 0-2..7 select the row,
-                   data bits the column; open-collector: pressed = 0)
+                   data bits the column; a pressed key reads as a SET bit)
     0x3C00-0x3FFF  video RAM (VID*)
     0x4000-0xFFFF  RAM (16K stock; we fit 48K -- jumper S-T/R-P/EE-FF machines)
 
@@ -137,8 +137,8 @@ class Model3Bus(Bus):
             # own POLL handler at 0x35C2: `in a,(maskprt) / rra / jp nc,...`
             # dispatches to each handler when its bit is CLEAR, and falls
             # out to NOPOLL when every bit is SET.  (The TRM p.21 note
-            # "1 = interrupting" in our port-tables doc has the sense
-            # inverted -- to be corrected there too.)  [C]
+            # "1 = interrupting" has the sense inverted; docs/trs80-
+            # model-3/port-tables.md carries the Stage 1 correction.)  [C]
             return 0xFF ^ (self.irq_status & 0x7F)
         if port == 0xE4:
             # Active low: bit 7 FDC INT (0=req), bit 6 motor timeout,
@@ -179,7 +179,7 @@ class Model3Bus(Bus):
             v |= (0x04 if self.modsel else 0)
             v |= (0x02 if self.cas_motor else 0)
             return v
-        return 0xFF                    # unmapped: open bus,.Model III floats high [S]
+        return 0xFF                    # unmapped: the Model III data bus floats high [S]
 
     # --------------------------------------------------------------- I/O out
     def port_out(self, port: int, value: int) -> None:

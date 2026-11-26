@@ -80,11 +80,14 @@ class Model3:
     def type_line(self, text: str, settle_frames: int = 2) -> None:
         """Type text as if at the keyboard, ENTER at the end.
 
-        The ROM's keyboard scan polls in a tight loop, so a key needs to
-        be held for at least one scan pass.  We hold each key for one
-        frame (50 ms) and release for one frame -- well inside the ROM's
-        debounced typewriter loop, and what a fast human typist looks like
-        to the machine.  SHIFT is held alongside keys that need it.
+        The ROM's key scan runs from the 25 Hz RTC interrupt, so a key
+        must be held across at least one interrupt-driven sweep: one
+        20 ms frame straddles two 40 ms interrupt periods and can fall
+        entirely inside the *gap* between sweeps (observed: with 1-frame
+        holds the ROM silently dropped keystrokes and QINLIN saw an
+        empty line).  Two frames per hold guarantees a sweep sees it --
+        still what a fast human typist looks like to the machine.
+        SHIFT is held alongside keys that need it.  [C]
         """
         for ch in text.upper():
             shift = ch in KEYBOARD_SHIFTED
@@ -94,11 +97,11 @@ class Model3:
             if shift:
                 self.keyboard.press('LSHIFT')
             self.keyboard.press(key)
-            self.run_frames(1)
+            self.run_frames(2)
             self.keyboard.release(key)
             if shift:
                 self.keyboard.release('LSHIFT')
-            self.run_frames(1)
+            self.run_frames(2)
         self.keyboard.press('ENTER')
         self.run_frames(settle_frames)
         self.keyboard.release('ENTER')

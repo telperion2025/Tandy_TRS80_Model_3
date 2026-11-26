@@ -130,10 +130,29 @@ def test_cls_command():
     check("CLS gave no error", "Error" not in txt, repr(txt[:120]))
 
 
+def test_print_numeric():
+    """PRINT with a numeric argument: exercises CHRGTR classification,
+    EVAL/FRMEVL, FIN and the FRMPRN path end-to-end. This was the
+    ?SN Error regression of the 2026-11-27 code review (CCF bug)."""
+    print("PRINT 9 executes:")
+    m = test_boot_to_ready()
+    for ch in "PRINT":
+        tap(m, ch)
+    tap(m, "SPACE")
+    tap(m, "9")
+    tap(m, "ENTER")
+    frames(m, 80)
+    txt = m.video.screen_text()
+    check("PRINT 9 prints the value", " 9" in txt, repr(txt[-40:]))
+    check("PRINT 9 gives no error", "Error" not in txt, repr(txt[-40:]))
+    check("PRINT 9 back at READY", txt.endswith("READY\n>"), repr(txt[-30:]))
+
+
 if __name__ == "__main__":
     test_boot_to_ready()
     test_line_editor_echo()
     test_cls_command()
+    test_print_numeric()
     print()
     if FAILURES:
         print(f"{len(FAILURES)} FAILURE(S):")
