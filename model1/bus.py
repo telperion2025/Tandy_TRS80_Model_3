@@ -49,12 +49,17 @@ class Model1Bus(Bus):
         self.irq_mask = 0x00
 
         # --- cassette --------------------------------------------------------
-        # 0x37E4 write = cassette UNIT select: bit 0 selects cassette 2
-        # (xtrs trs_cassette_select only implements unit 1 and errors on
-        # bit 0 set; no unit-2 hardware is modelled, the bit is just
-        # recorded).  Baud rate is pure software timing, NOT this port. [C]
+        # Port 0xFF carries the tape interface (motor/data/modesel) and is
+        # implemented in model1/cassette.py; 0x37E4 write = cassette UNIT
+        # select: bit 0 selects cassette 2 (xtrs trs_cassette_select only
+        # implements unit 1 and errors on bit 0 set; no unit-2 hardware is
+        # modelled, the bit is just recorded).  Baud rate is pure software
+        # timing, NOT this port. [C]
+        from model1.cassette import Cassette
+        self.cassette = Cassette()
         self.cas_select = False       # 0x37E4 write: bit 0 = cassette 2
-        self.cas_in_level = 0         # idle input level for port 0xFF reads
+        self.cas_in_level = 0         # retained for backwards compatibility
+        self.t = 0                     # T-state clock, stamped by Model1.step
 
         # --- printer ----------------------------------------------------------
         # No printer attached: BUSY=0, OUTPAPER=0, UNIT SELECT=1, FAULT=0.
@@ -144,9 +149,11 @@ class Model1Bus(Bus):
     def port_in(self, port: int) -> int:
         port &= 0xFF
         if port == 0xFF:
-            # Cassette input: bit 7 = current level on the cassette input
-            # line.  No tape: idle level.  [S -- boot paths never poll it.]
-            return (self.cas_in_level & 1) << 7
+            # Cassette port: (modesel ? 0x7F : 0x3F) | flipflop in bit 7.
+            # Idle (no tape, motor off) reads 0x3F/0x7F -- NOT 0x00 or 0xFF
+            # -- because bits 5-0 are hardwired ones and bit 6 echoes the
+            # screen-mode latch.  [C per xtrs trs_io.c `trs_io_in` case 0xFF]
+            return self.cassette.in_ff(self.t)
         return 0xFF                    # unmapped ports float high [S]
 
     # --------------------------------------------------------------- I/O out
@@ -154,5 +161,8 @@ class Model1Bus(Bus):
         port &= 0xFF
         value &= 0xFF
         if port == 0xFF:
-            self.cas_out_level = value  # cassette output; Stage M1-2
+            # bit 3 = screen-mode select, bit 2 = cassette motor,
+            # bits 1-0 = cassette data -- all decoded by Cassette.
+            # [C per xtrs trs_io.c `trs_io_out` case 0xFF]
+            self.cassette.out(value)
         # all other ports: Expansion Interface hardware, swallowed

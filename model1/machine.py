@@ -55,7 +55,8 @@ class Model1:
 
     # ------------------------------------------------------------ stepping
     def step(self) -> int:
-        """One instruction, plus timer scheduling.  Returns T-states."""
+        """One instruction, plus timer + cassette-port scheduling.  Returns
+        T-states consumed."""
         if self._t >= self._next_timer:
             # EI timer tick: set the latch bit (active high).  The INT line
             # follows latch & mask; a latch read (0x37E0-3) acknowledges.
@@ -63,8 +64,13 @@ class Model1:
             self._next_timer += T_PER_TIMER
         irq = self.bus.irq_latch & self.bus.irq_mask
         self.cpu.int_line = bool(irq & 0xFF)
+        # The cassette port reads use the T at the START of the instruction
+        # (bus.t is the machine clock for IN 0xFF); OUT values are queued by
+        # the core during the step and stamped below with the END T.
+        self.bus.t = self._t
         ts = self.cpu.step()
         self._t += ts
+        self.bus.cassette.stamp(self._t)
         return ts
 
     def run_tstates(self, tstates: int) -> None:

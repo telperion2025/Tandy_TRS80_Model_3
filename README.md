@@ -67,6 +67,16 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   interrupt every 44352 T (40 Hz). `type_line` uses 3-frame key holds
   (the Level II KBDDRV scan at 0x03E3 is change-detect with debounce;
   2-frame holds drop keystrokes).
+- `model1/cassette.py` — the cassette port 0xFF hardware: OUT bit 3 =
+  screen-mode latch / bit 2 = motor / bits 1-0 = data; IN =
+  `(modesel?0x7F:0x3F)|flipflop`. Write pulses are captured as T-stamped
+  events, input comes from a scripted transition timeline. Verified
+  cycle-exact against the Level II ROM source (CTPULS 227 T half-pulses).
+- `tests/test_model1_cassette.py` — the real ROMs' own CSAVE/CLOAD:
+  Level II round trip (CSAVE captured → decoded: 255×00 leader, A5 sync,
+  D3D3D3 header, filename char, program image byte-identical to RAM →
+  re-injected as tape → CLOAD → LIST shows the program) and the Level I
+  250-baud pulse law. All pass. `python3 -m tests.test_model1_cassette`
 - `tests/test_model1_boot.py` — boots the **real Level I and Level II
   ROMs** to READY on both, types `PRINT 9` and gets ` 9`, checks the
   Level II banner strings, keyboard OR-decode, and interrupt-latch
@@ -110,7 +120,9 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path),
   cassette unit select 0x37E4 recorded (unit-2 hardware unmodelled), and
   the 0xC0-0xFF video aliasing settled: another copy of 0x80-0xBF per
-  xtrs `trs_screen_write_char` [C]. Remaining: cassette 0xFF port timing,
+  xtrs `trs_screen_write_char` [C]. Cassette port M1-2 complete: Level II
+  CSAVE/CLOAD round trip and Level I 250-baud law verified. Remaining
+  niceties: .cas/.wav container import-export, Level I CLOAD round trip,
   BREAK-at-READY ROM behaviour end-to-end.
 
 Next: Stage 2 — FDC (WD1793 at 1 MHz with the 1024 us watchdog), cassette,

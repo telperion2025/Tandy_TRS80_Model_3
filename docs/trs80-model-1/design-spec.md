@@ -91,8 +91,34 @@ TK(6,2) + `trs_interrupt.c` "NMIs (M3/4/4P only)"].
 
 ## 4. I/O ports (Z80 IN/OUT, low port byte decoded)
 
-- `0xFF` — cassette: read bit 7 = cassette input level; write = cassette
-  output. Stubbed for boot (returns a fixed idle level) [S].
+- `0xFF` — **cassette port** (implemented in `model1/cassette.py`; the port
+  is NOT memory-mapped on the Model I, unlike the 0x37E0-0x37EF block):
+  [C per xtrs trs_io.c `trs_io_out`/`trs_io_in` + Level II ROM source
+  MDL1LEV2.Z80, verified end-to-end 2026-11-27]
+  - **OUT**: bit 3 = screen-mode select latch (64/32-char; recorded only),
+    bit 2 = cassette motor (the remote relay), bits 1-0 = cassette data.
+    The ROM drives it via the CAST shadow byte (CTCHG at 0x0221:
+    `A = (CAST & 0xFC) | data`).
+  - **IN**: `(modesel ? 0x7F : 0x3F) | flipflop` — bit 7 is the
+    zero-crossing-detector FLIPFLOP (set by a tape transition, cleared by
+    an unchanged-level OUT, i.e. the ROM read loop's reset), bit 6 echoes
+    the mode latch, bits 5-0 are ones.  Idle (no tape) reads 0x3F/0x7F.
+  - **Write pulse law** (CTPULS at 0x01D9, CASOUT at 0x0264): one pulse =
+    data 1 → data 2 → data 0, consecutive events 227 T apart, then a
+    ~3.1 ms gap; **bit 0 = one pulse, bit 1 = two pulses back-to-back**
+    (pair gap ~1325 T), MSB first.  Bit cell ≈ 3.7-4 ms → the nominal
+    "500 baud".  Leader = 255 × 0x00 then 0xA5 sync (CWRTON at 0x0284);
+    CSAVE then writes `D3 D3 D3` + the first filename char + the program
+    image TXTTAB..VARTAB (CSAVE at 0x2BF5).
+  - **Read pulse law** (CTBIT at 0x0241): poll IN bit 7 until a
+    transition, delay ~700 µs, OUT constant level to reset the flipflop,
+    delay ~975 µs, IN again: second pulse in the window = 1 bit.
+  - **Level I law** (measured 2026-11-27): same pulse shape, half-pulse
+    222 T, zero-bit gap 6331 T → bit cell ≈ 3.8 ms (~250 baud); CSAVE
+    takes no filename operand.
+  - Verified end-to-end: Level II CSAVE captured → decoded (leader/A5/
+    D3D3D3/'T'/program image byte-identical to RAM) → re-injected as tape
+    input → CLOAD → LIST shows the program.  `tests/test_model1_cassette.py`.
 - Everything else: unmapped; reads 0xFF (bus floats high), writes ignored
   [S per xtrs]. (The Expansion Interface UART/FDC ports arrive with the
   EI scope.)
@@ -134,8 +160,10 @@ this repo, for use with the owner's real hardware.
 
 - **M1-1 (this stage)**: bus + keyboard + video + machine loop + Level I and
   Level II boot to READY, `PRINT 9` on both. ✔
-- **M1-2**: cassette (500/1500 baud CSAVE/CLOAD round-trip against .cas
-  files; Level I 250-baud format [TBD]).
+- **M1-2**: cassette port hardware. ✔ COMPLETE 2026-11-27 (port law +
+  pulse capture/injection + Level II CSAVE→CLOAD round trip + Level I
+  250-baud law; remaining nicety: .cas/.wav container import-export, and
+  Level I CLOAD round trip).
 - **M1-3**: Expansion Interface: FDC (WD1771, JV1/DMK images, TRSDOS 2.3
   boot), RS-232, clock. [TBD]
 - **M1-4**: video frame renderer (pixel-accurate 128×48 graphics), sound
