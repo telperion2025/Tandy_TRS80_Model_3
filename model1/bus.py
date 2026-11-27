@@ -49,7 +49,11 @@ class Model1Bus(Bus):
         self.irq_mask = 0x00
 
         # --- cassette --------------------------------------------------------
-        self.cas_select = False       # 0x37E4 write: 250/500 vs 1500 select
+        # 0x37E4 write = cassette UNIT select: bit 0 selects cassette 2
+        # (xtrs trs_cassette_select only implements unit 1 and errors on
+        # bit 0 set; no unit-2 hardware is modelled, the bit is just
+        # recorded).  Baud rate is pure software timing, NOT this port. [C]
+        self.cas_select = False       # 0x37E4 write: bit 0 = cassette 2
         self.cas_in_level = 0         # idle input level for port 0xFF reads
 
         # --- printer ----------------------------------------------------------
@@ -98,6 +102,8 @@ class Model1Bus(Bus):
             self.irq_mask = value
             return
         if addr == 0x37E4:
+            # Cassette unit select: bit 0 = cassette 2 (only recorded;
+            # reads here float high like any unmapped location).  [C per xtrs]
             self.cas_select = bool(value & 0x01)
             return
         if addr == 0x37E8:

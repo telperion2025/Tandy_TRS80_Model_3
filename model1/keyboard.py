@@ -30,6 +30,8 @@ KEY_MATRIX = {
     '8': (5, 0x01), '9': (5, 0x02), ':': (5, 0x04), ';': (5, 0x08),
     ',': (5, 0x10), '-': (5, 0x20), '.': (5, 0x40), '/': (5, 0x80),
     'ENTER': (6, 0x01), 'CLEAR': (6, 0x02), 'BREAK': (6, 0x04),
+    # BREAK is a PLAIN MATRIX KEY on the Model I -- no dedicated wire or
+    # NMI (NMIs are Model III/4 only); the ROMs poll it via the scan. [C]
     'UP': (6, 0x08), 'DOWN': (6, 0x10), 'LEFT': (6, 0x20),
     'RIGHT': (6, 0x40), 'SPACE': (6, 0x80),
     'LSHIFT': (7, 0x01),          # both physical shift keys on the Model I

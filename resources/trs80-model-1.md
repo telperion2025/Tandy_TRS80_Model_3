@@ -21,5 +21,7 @@ Source collection for the Model I extension of the from-scratch TRS-80 emulator.
 
 ## Priority order for open design-spec blockers
 
-1. Technical Reference Manual — confirm the 0x80-0xFF video aliasing and empty-socket reads (we take 0xFF per xtrs).
-2. trs80gp golden traces — video byte decode spot-check against real game screens [TBD].
+1. Technical Reference Manual — confirm empty-socket reads (we take 0xFF per xtrs) and the exact 14.31818 MHz crystal division.
+2. Cassette 0xFF port — pulse timing for the 250/500/1500 baud software drivers (Level I format [TBD]).
+
+Settled 2026-11-27: 0xC0-0xFF video aliasing (another copy of 0x80-0xBF, per xtrs `trs_screen_write_char`); BREAK as plain matrix key (6, bit 2), no NMI; 0x37E4 = cassette unit select (bit 0 = unit 2, per xtrs `trs_cassette_select`).

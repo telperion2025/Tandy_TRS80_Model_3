@@ -17,8 +17,11 @@ is used.  Verified empirically against BOTH ROMs booting in this emulator:
     bits 6-7 = 01 (0x40-0x7F): @ at 0x40, A-Z at 0x41-0x5A, arrows
                                0x5B-0x5E, '_' 0x5F; 0x60-0x7F block glyphs
     0x80-0xBF: the 64 2x3 block-graphics codes
-    0xC0-0xFF: aliased onto 0x00-0xBF (bit 7 not decoded by the stock
-               char ROM wiring) [S -- TBD against trs80gp in Stage M1-4]
+    0xC0-0xFF: ANOTHER COPY of 0x80-0xBF (bit 6 is not decoded by the
+               stock char ROM wiring, so the top two quarters alias)
+               [C per xtrs trs_screen_write_char: "On Model I,
+               0xc0-0xff is another copy of 0x80-0xbf" -- settled
+               2026-11-27, previously [S] TBD vs trs80gp]
 
 The ROM's print driver intercepts 0x00-0x1F control codes (cursor moves,
 0x0C/0x0D cursor flash) before storage, so VRAM only ever holds display
@@ -39,7 +42,9 @@ def display_char(c: int) -> str:
     """Map a video byte to its displayed character ('' if graphics)."""
     c &= 0xFF
     if c & 0x80:
-        return ''                      # 0x80-0xBF graphics (0xC0+ aliases)
+        # 0x80-0xBF graphics; 0xC0-0xFF is the same set again (bit 6
+        # undecoded -- see xtrs trs_screen_write_char, settled [C]).
+        return ''
     if c < 0x40:
         # Half 0: 0x01-0x1A letters, 0x20-0x3F ASCII; the rest are block
         # graphics codes (0x00, 0x1B-0x1F).

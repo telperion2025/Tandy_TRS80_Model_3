@@ -144,11 +144,74 @@ def test_interrupt_latch():
     check("unmasked source asserts INT", m.cpu.int_line is True)
 
 
+def test_break_key():
+    """BREAK is a plain matrix key at (6, bit 2): no NMI, no latch bit --
+    the Model I has no dedicated BREAK hardware path (NMIs are Model
+    III/4 only). [C per xtrs TK_Break = TK(6,2) + trs_interrupt.c]"""
+    print("BREAK key:")
+    m = new_machine("level1")
+    bus = m.bus
+    check("BREAK reads back via row 6", bus.read(0x3840) == 0x00,
+          hex(bus.read(0x3840)))
+    m.keyboard.press('BREAK')
+    check("BREAK pressed = bit 2 of row 6", bus.read(0x3840) == 0x04,
+          hex(bus.read(0x3840)))
+    # BREAK must not touch the interrupt latch or assert INT by itself:
+    bus.irq_mask = 0xFF
+    m.cpu.int_line = bool(bus.irq_latch & bus.irq_mask)
+    check("BREAK leaves the latch alone", bus.irq_latch == 0x00,
+          hex(bus.irq_latch))
+    check("BREAK does not assert INT", m.cpu.int_line is False)
+    m.keyboard.release('BREAK')
+
+
+def test_cassette_select():
+    """0x37E4 write = cassette UNIT select (bit 0 = cassette 2), recorded
+    only; baud rate is software timing, not this port. Reads float high.
+    [C per xtrs trs_cassette_select]"""
+    print("cassette select port:")
+    m = new_machine("level1")
+    bus = m.bus
+    check("select idle = unit 1", bus.cas_select is False)
+    bus.write(0x37E4, 0x00)
+    check("write 0 keeps unit 1", bus.cas_select is False)
+    bus.write(0x37E4, 0x01)
+    check("bit 0 selects unit 2", bus.cas_select is True)
+    bus.write(0x37E4, 0x02)
+    check("bit 1 is not the unit bit", bus.cas_select is False)
+    check("0x37E4 read floats high", bus.read(0x37E4) == 0xFF,
+          hex(bus.read(0x37E4)))
+
+
+def test_video_alias():
+    """Video decode: 0xC0-0xFF is another copy of 0x80-0xBF (bit 6 not
+    decoded by the char ROM wiring) -- so the top two quarters both render
+    as the 64 2x3 block-graphics set. [C per xtrs trs_screen_write_char,
+    settled 2026-11-27 (was [S] TBD vs trs80gp)]"""
+    from model1.video import display_char, Video
+    print("video 0xC0-0xFF alias:")
+    for c in range(0x40):
+        # 0x80+i and 0xC0+i must decode identically (both graphics):
+        check(f"0x{0xC0+c:02X} aliases 0x{0x80+c:02X}",
+              display_char(0xC0 + c) == display_char(0x80 + c))
+    m = new_machine("level1")
+    bus = m.bus
+    vid = Video(bus)
+    bus.write(0x3C00, 0x80)             # graphics block, quarter 3
+    bus.write(0x3C01, 0xC0)             # same block, quarter 4
+    line = vid.text_line(0)
+    check("0x80 and 0xC0 render the same block glyph",
+          line[0] == line[1] and line[0] == "\u2588", repr(line[:2]))
+
+
 if __name__ == "__main__":
     test_level1_boot()
     test_level2_boot()
     test_keyboard_or_decode()
     test_interrupt_latch()
+    test_break_key()
+    test_cassette_select()
+    test_video_alias()
     print()
     if FAILURES:
         print(f"{len(FAILURES)} FAILURE(S):")

@@ -107,8 +107,11 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   quirk.
 - Video wait states are a flat +6 T penalty; exact M-cycle alignment
   deferred to the golden-log pass.
-- Model I: no BREAK key handling, no cassette timing; Level II video
-  aliasing of 0xC0-0xFF [S] TBD vs trs80gp.
+- Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path),
+  cassette unit select 0x37E4 recorded (unit-2 hardware unmodelled), and
+  the 0xC0-0xFF video aliasing settled: another copy of 0x80-0xBF per
+  xtrs `trs_screen_write_char` [C]. Remaining: cassette 0xFF port timing,
+  BREAK-at-READY ROM behaviour end-to-end.
 
 Next: Stage 2 — FDC (WD1793 at 1 MHz with the 1024 us watchdog), cassette,
 and ROM BASIC fully functional (variables/math/string functions) on both

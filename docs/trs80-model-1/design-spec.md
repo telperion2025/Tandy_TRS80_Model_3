@@ -35,7 +35,11 @@ Stringy Floppy, hi-res graphics boards, gate-level accuracy. [C]
 - Character set: codes 0x00–0x1F block graphics, 0x20–0x7F text
   (uppercase only — no lowercase in hardware; lowercase kits were
   third-party mods), 0x80–0xBF the 64 2×3 block-graphics set,
-  0xC0–0xFF invalid (renders blank) [C].
+  **0xC0–0xFF is another copy of 0x80–0xBF** (bit 7 addresses the
+  graphics set, bit 6 is simply not decoded by the char-ROM wiring, so
+  the top two quarters alias) [C per xtrs `trs_screen_write_char`:
+  `if (trs_model == 1 && char_index >= 0xc0) char_index -= 0x40;` —
+  settled 2026-11-27; previously [S] TBD vs trs80gp].
 - Storage: cassette (250/500 baud in Level I; 500/1500 baud in Level II) via
   port 0xFF [C]. No floppy without the Expansion Interface (out of scope v1).
 - Sound: none in the base unit [C].
@@ -47,7 +51,7 @@ Stringy Floppy, hi-res graphics boards, gate-level accuracy. [C]
 | `0x0000–0x0FFF` | ROM (Level I) — or `0x0000–0x2FFF` ROM (Level II) |
 | `0x1000–0x37DF` | unmapped in the base machine (reads 0xFF) [S per xtrs] |
 | `0x37E0–0x37E3` | **Expansion Interface interrupt latch**: read = status (active HIGH, 1 = requesting), write = mask register. A read acknowledges and clears the timer bit [C per xtrs `trs_interrupt_latch_read`] |
-| `0x37E4` | cassette select (write) [C per xtrs] |
+| `0x37E4` | cassette unit select (write; bit 0 = cassette 2 — xtrs itself only implements unit 1 and errors on bit 0 set) [C per xtrs `trs_cassette_select`] |
 | `0x37E8` | line printer: read status / write data (memory-mapped alias) [C per xtrs] |
 | `0x37EC–0x37EF` | WD1771 FDC registers (Expansion Interface; stubbed, no controller → reads 0xFF) [C per xtrs, diskless base machine] |
 | `0x3800–0x3BFF` | keyboard matrix (see below) |
@@ -78,6 +82,12 @@ The Level II ROM scan (`KBDDRV` at 0x03E3) walks `0x3801, 0x3802, 0x3804,
 … 0x3880` (`rlc c / jp p`), compares each row against the rollover table at
 0x4036 and detects *changes* — the same change-detect + debounce scheme as
 the Model III, so scripted keys must be held across a poll [C].
+
+**BREAK** is a plain matrix key at (6, bit 2): the Model I has no dedicated
+BREAK hardware path — NMIs exist only on the Model III/4, and the EI latch
+carries only the timer and disk bits, so the ROMs must poll BREAK via the
+matrix scan. Settled 2026-11-27 [C per xtrs `trs_keyboard.c` TK_Break =
+TK(6,2) + `trs_interrupt.c` "NMIs (M3/4/4P only)"].
 
 ## 4. I/O ports (Z80 IN/OUT, low port byte decoded)
 
