@@ -162,3 +162,29 @@ MDL3LEV2.Z80, byte-identical to our ROM). [C] throughout.
    `` ` `` SHIFT+@. `machine/model3.py` KEYBOARD_SHIFTED corrected
    accordingly; the old two-entry guess typed a backtick for `"` and
    CSAVE answered `?SN Error`.
+
+## Stage 2 hardware corrections: the SLOW 500-baud format (verified 2026-11-27)
+
+10. **The boot `Cass?` prompt sets the baud rate** [C]. CPRMPT `0x37B5`:
+    at the prompt, ENTER or 'H' selects High speed (1500), **'L' selects
+    Low speed (500)** -- `CASDCB` at `0x4211` is written there, not by
+    any BASIC statement. Our earlier fast-format captures all used the
+    ENTER path, which is why they were 1500 baud.
+
+11. **The slow write law is the Model I's** [C]. WSYNC `0x325E` writes a
+    leader of **83** × 0x00 (not 255 -- `ld b,83`) and then a REAL 0xA5
+    sync byte (unlike the fast format, where SYNCW never writes the A5).
+    WDATA `0x3241` per byte: 8 bits MSB first, NO start bit; one CTPULS
+    `0x31A5` per 0 bit (data 1 → 2 → 0, half-pulses ~189-203 T at the
+    `ld b,$0D` delay), two back-to-back per 1 bit (pair gap ~1632 T);
+    the 0-bit inter-bit delay is BYT2's `ld b,$9A` (~3669-3778 T).
+    Measured cycle-exact in this emulator.
+
+12. **The slow read is the Model I's polled CTBIT** [C]. CTBIT `0x3220`:
+    poll IN 0xFF bit 7 (the flipflop -- no interrupts involved), delay
+    `b=$6E`, CTSTAT (constant-level OUT 0 resets the flipflop), delay
+    `b=$98`, IN again: a second pulse in the window = 1. Consequence:
+    the scheduler-driven transition delivery that the 1500-baud read
+    requires also serves the polled 500-baud read unchanged -- the same
+    Cassette3 object handles both. Verified with the full CSAVE → decode
+    → CLOAD round trip at 500 baud (`tests/test_stage2_cassette.py slow`).

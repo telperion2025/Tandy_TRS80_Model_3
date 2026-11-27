@@ -29,10 +29,11 @@ from the ROM 2026-11-27: '"' is SHIFT+2, SHIFT+@ is a backtick).
 Usage:
     python3 tests/test_stage2_cassette.py        # everything (slow)
     python3 tests/test_stage2_cassette.py port   # fast unit tests only
-    python3 tests/test_stage2_cassette.py rt     # the round trip
+    python3 tests/test_stage2_cassette.py rt     # fast 1500-baud round trip
+    python3 tests/test_stage2_cassette.py slow   # slow 500-baud round trip
 
-The rt section boots the real Rev C ROM and runs several seconds of
-machine time per direction (the 256-byte pilot is ROM-driven).
+The rt/slow sections boot the real Rev C ROM and run several seconds of
+machine time per direction (the pilots are ROM-driven).
 """
 import os
 import sys
@@ -270,12 +271,124 @@ def test_roundtrip():
 
 
 # ---------------------------------------------------------------------------
+def test_slow_roundtrip():
+    """The SLOW 500-baud format: answer 'L' at the boot Cass? prompt
+    (CPRMPT 0x37B5: ENTER or 'H' = 1500, 'L' = 500 -- the baud flag
+    CASDCB is set there, not by a BASIC statement).  The slow law is the
+    Model I's: one CTPULS (0x31A5) = data 1 -> 2 -> 0 (half-pulses
+    ~190 T, the ld b,$0D delay), bit 0 = one pulse, bit 1 = two
+    back-to-back (pair gap ~1632 T), zero-bit gap ~3669 T; leader =
+    83 x 0x00 then a REAL 0xA5 sync byte (WSYNC 0x325E -- unlike the
+    fast format), payload = D3 D3 D3 + filename + program image, 8 bits
+    per byte with NO start bit."""
+    print("Model III SLOW 500-baud CSAVE/CLOAD round trip:")
+    m = new_machine()
+    # boot, answering 'L' at Cass?
+    n = 0
+    while "Cass?" not in m.video.screen_text() and n < 600:
+        frames(m, 1)
+        n += 1
+    m.keyboard.press('L')
+    frames(m, 4)
+    m.keyboard.release('L')
+    frames(m, 4)
+    check("Cass? L selects 500 baud",
+          "Memory Size?" in m.video.screen_text(), repr(m.video.screen_text()[:40]))
+    n = 0
+    while "Memory Size?" not in m.video.screen_text() and n < 600:
+        frames(m, 1)
+    m.keyboard.press('ENTER')
+    frames(m, 4)
+    m.keyboard.release('ENTER')
+    frames(m, 4)
+    n = 0
+    while "READY" not in m.video.screen_text() and n < 500:
+        frames(m, 1)
+    check("READY after L boot", "READY" in m.video.screen_text())
+    m.type_line('10 PRINT 9')
+    frames(m, 20)
+    m.type_line('CSAVE "T"')
+    m.bus.cassette.out_events.clear()
+    frames(m, 50 * 10)
+    cas = m.bus.cassette
+    ev = cas.out_events
+    check("slow CSAVE produced pulses", len(ev) > 2000, f"{len(ev)} events")
+    check("motor off after save", cas.motor is False)
+    # pulse shape: (1, 2, 0) triplets, half-pulse ~190 T (ld b,$0D)
+    d0 = [i for i, (t, d) in enumerate(ev) if d == 0]
+    check("slow stream is (1,2,0) pulses",
+          ev[0][1] == 1 and ev[1][1] == 2 and ev[2][1] == 0,
+          str(ev[:3]))
+    half = ev[1][0] - ev[0][0]
+    check("half-pulse spacing ~189-203 T (CTPULS ld b,$0D)",
+          185 <= half <= 207, str(half))
+
+    # decode: pulse = data-1 events; 1-bit = two pulses < 2500 T apart
+    pulses = [t for (t, d) in ev if d == 1]
+    bits = []
+    i = 0
+    while i < len(pulses):
+        if i + 1 < len(pulses) and (pulses[i + 1] - pulses[i]) < 2500:
+            bits.append(1)
+            i += 2
+        else:
+            bits.append(0)
+            i += 1
+    by = bytearray()
+    for j in range(0, len(bits) - 7, 8):
+        v = 0
+        for b in bits[j:j + 8]:
+            v = (v << 1) | b
+        by.append(v)
+    check("slow leader is 83 x 0x00", all(b == 0 for b in by[:83]),
+          f"{len(by)} bytes decoded")
+    check("0xA5 sync byte after the leader (real in the slow format)",
+          by[83] == 0xA5, hex(by[83]))
+    check("payload D3 D3 D3 + filename",
+          by[84:88] == b"\xd3\xd3\xd3T",
+          " ".join(hex(b) for b in by[84:88]))
+    prog = bytes(by[88:])
+    check("tape program image matches RAM verbatim",
+          bytes(m.bus.ram).find(prog[:8]) >= 0,
+          " ".join(hex(b) for b in prog[:8]))
+
+    # ---- CLOAD it back (slow, polled CTBIT 0x3220) ------------------------
+    m.type_line('NEW')
+    frames(m, 20)
+    for ch in "CLOAD":
+        m.keyboard.press(ch)
+        frames(m, 4)
+        m.keyboard.release(ch)
+        frames(m, 4)
+    m.keyboard.press('ENTER')
+    frames(m, 4)
+    m.keyboard.release('ENTER')
+    injected = False
+    for _ in range(50 * 20):
+        frames(m, 1)
+        if cas.motor and not injected:
+            t0 = m._t
+            cas.in_transitions = [(t0 + 60000 + (p - pulses[0]), 1)
+                                  for p in pulses]
+            injected = True
+    check("slow CLOAD turned the motor on", injected)
+    frames(m, 50 * 12)
+    m.type_line('LIST')
+    frames(m, 30)
+    text = m.video.screen_text()
+    check("LIST shows '10 PRINT 9' after slow CLOAD", "10 PRINT 9" in text,
+          repr(text[-80:]))
+
+
+# ---------------------------------------------------------------------------
 def main():
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     if which in ("all", "port"):
         test_port_law()
     if which in ("all", "rt"):
         test_roundtrip()
+    if which in ("all", "slow"):
+        test_slow_roundtrip()
     print()
     if FAILURES:
         print(f"{len(FAILURES)} FAILURE(S):")
