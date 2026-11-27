@@ -59,9 +59,16 @@ class Model3Bus(Bus):
         self.printer_output = []       # captured bytes, for tests/debug
 
         # --- cassette -------------------------------------------------------
-        self.cas_in_bit500 = 0         # 500-baud input level (bit 7 of 0xFF)
-        self.cas_in_bit1500 = 0        # 1500-baud input level (bit 0)
+        # Implemented in machine/cassette3.py: motor on the 0xEC mode latch
+        # bit 1, data on OUT 0xFC-0xFF bits 1-0, IN 0xFF bit 7 = the
+        # 500-baud flipflop and bit 0 = the 1500-baud zero-crossing state.
+        # [C per xtrs trs_io.c]
+        from machine.cassette3 import Cassette3
+        self.cassette = Cassette3()
+        self.cas_in_bit500 = 0         # legacy fields kept for Stage 1 tests
+        self.cas_in_bit1500 = 0
         self.cas_out = 0
+        self.t = 0                      # T-state clock, stamped by Model3.step
 
         # --- FDC (WD1793) stub ------------------------------------------------
         # Status register power-on state: type I idle = 0x00 ready.
@@ -167,12 +174,17 @@ class Model3Bus(Bus):
         if port == 0xF8:
             return self.printer_status
         if port == 0xFF:
-            # CASIN*: bit 7 = 500-baud input, bit 0 = 1500-baud input,
-            # bits 5-1 mirror the mode latch.  Reading also clears the
-            # 1500-baud cassette interrupt latches (bits 0/1 of status).
+            # CASIN*: bit 7 = the 500-baud flipflop, bit 0 = the 1500-baud
+            # zero-crossing state (xtrs cassette_lastnonzero == 1), bits 1-5
+            # mirror the 0xEC mode latch.  Reading acknowledges the cassette
+            # rise/fall interrupt latches (bits 0/1 of status, active low).
+            # Transitions themselves are delivered by cas_tick() from the
+            # scheduler, not here -- the 1500-baud read is interrupt-driven.
+            # [C per xtrs trs_cassette_in + trs_io.c]
             self.irq_status &= ~0x03
+            ff, b1500 = self.cassette.in_ff()
             self._update_irq()
-            v = (self.cas_in_bit500 << 7) | (self.cas_in_bit1500 & 1)
+            v = (0x80 if ff else 0) | (b1500 & 1)
             v |= (0x20 if self.diswait else 0)
             v |= (0x10 if self.enextio else 0)
             v |= (0x08 if self.enaltset else 0)
@@ -199,20 +211,26 @@ class Model3Bus(Bus):
         elif port == 0xEB:
             pass                       # UART transmit [S]
         elif port == 0xEC:
-            # MOD OUT latch (TRM p. 20).
+            # MOD OUT latch (TRM p. 20).  Bit 1 is the cassette motor
+            # (xtrs: "cassette motor is on D1"); edge handling lives in
+            # the Cassette3 object.  [C]
             self.diswait = bool(value & 0x20)
             self.enextio = bool(value & 0x10)
             self.enaltset = bool(value & 0x08)
             self.modsel = bool(value & 0x04)
             self.cas_motor = bool(value & 0x02)
+            self.cassette.motor_set(self.cas_motor)
         elif 0xF0 <= port <= 0xF3:
             self._fdc_write(port, value)
         elif port == 0xF4:
             pass                        # DRVSEL: Stage 4
         elif port == 0xF8:
             self.printer_output.append(value)
-        elif port == 0xFF:
-            self.cas_out = value        # cassette output level (Stage 2)
+        elif 0xFC <= port <= 0xFF:
+            # Cassette DATA, bits 1-0 (xtrs: trs_cassette_out(value & 3)).
+            # The T stamp is applied by Model3.step after the instruction.
+            self.cas_out = value
+            self.cassette.out(value)
 
     # ---------------------------------------------------------------- helpers
     def _fdc_read(self, port):
@@ -227,6 +245,21 @@ class Model3Bus(Bus):
         # and grind through two ~6 s restore-wait loops on every boot.)
         # [C]
         return 0xFF
+
+    # -------------------------------------------------------------- helpers
+    def cas_tick(self, t: int) -> None:
+        """Scheduler hook (Model3.step, before the INT line is computed):
+        deliver scripted cassette transitions up to T-state t and fold
+        rise/fall hits into the interrupt latch, but ONLY for bits the
+        mask enables (xtrs: `interrupt_latch = (latch & ~bit) |
+        (mask & bit)`).  The ROM's IN 0xFF acknowledges the bits.  [C]"""
+        cas = self.cassette
+        cas.update(t)
+        if cas.pending_rise and (self.irq_mask & cas.CASSRISE_BIT):
+            self.irq_status |= cas.CASSRISE_BIT
+        if cas.pending_fall and (self.irq_mask & cas.CASSFALL_BIT):
+            self.irq_status |= cas.CASSFALL_BIT
+        cas.pending_rise = cas.pending_fall = False
 
     def _fdc_write(self, port, value):
         if self.fdc:

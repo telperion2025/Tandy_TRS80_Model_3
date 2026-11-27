@@ -18,6 +18,23 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
 - `tests/test_z80_core.py` — smoke suite (all pass) plus 11 regression
   checks from the 2026-11-27 review.
 
+**Stage 2 (cassette port): COMPLETE for the tape interface.**
+
+- `machine/cassette3.py` — the cassette hardware: motor on the 0xEC mode
+  latch bit 1, data on OUT 0xFC-0xFF bits 1-0, IN 0xFF =
+  `(mode latch & 0x7E) | flipflop<<7 | 1500-state bit 0`. The 1500-baud
+  read is INTERRUPT-driven (rise/fall latch bits 0x01/0x02, masked, acked
+  by IN 0xFF), so scripted tape transitions are delivered by the
+  scheduler between instructions.  [C per xtrs + Rev C ROM source]
+- `tests/test_stage2_cassette.py` — the real Rev C ROM end to end:
+  CSAVE writes the FAST 1500-baud stream (the ROM default — CASDCB
+  powers up non-zero); decoded: 256 × 0x55 pilot, 0x7F fast marker
+  (A5 is the slow format's sync only), start-bit-framed payload
+  D3 D3 D3 + filename + program image byte-identical to RAM; re-injected
+  as tape → CLOAD → LIST shows the program. Plus the keyboard SHIFT-table
+  regression (`"` is SHIFT+2, SHIFT+@ is a backtick; the old map's quote
+  gave `?SN Error`).  `python3 -m tests.test_stage2_cassette`
+
 **Stage 1 (Model III machine layer + ROM boot): COMPLETE.**
 
 - `machine/bus.py` — memory map (14 K ROM, keyboard strobe 0x3800-0x3BFF,
@@ -125,9 +142,9 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   niceties: .cas/.wav container import-export, Level I CLOAD round trip,
   BREAK-at-READY ROM behaviour end-to-end.
 
-Next: Stage 2 — FDC (WD1793 at 1 MHz with the 1024 us watchdog), cassette,
-and ROM BASIC fully functional (variables/math/string functions) on both
-machines.
+Next: Stage 2 remainder — FDC (WD1793 at 1 MHz with the 1024 us watchdog),
+TRSDOS/LDOS disk boot, the SLOW 500-baud cassette format, and ROM BASIC
+fully functional (variables/math/string functions) on both machines.
 
 ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
 `roms/model1_level2.rom.b64` are private to this repo; they are for use

@@ -60,11 +60,22 @@ class Model3:
             self.bus.rtc_pending = True
             self.bus._update_irq()      # latch bit 2 into the status reg
             self._next_rtc += T_PER_RTC
+        # Cassette scheduler tick: scripted tape transitions are delivered
+        # here (between instructions) so they can assert the (masked)
+        # cassette interrupt bits in time for the RST 38H dispatch --
+        # the Model III's 1500-baud read is interrupt-driven.  [C]
+        self.bus.cas_tick(self._t)
         # The INT line asserts when a latched source is enabled in the mask.
         irq = self.bus.irq_status & self.bus.irq_mask
         self.cpu.int_line = bool(irq & 0xFF)
+        # Cassette port timing: IN 0xFF uses the instruction-start T;
+        # OUT data values are queued by the core during the step and
+        # stamped below with the end-of-instruction T (same scheme as
+        # the Model I; see model1/cassette.py).
+        self.bus.t = self._t
         ts = self.cpu.step()
         self._t += ts
+        self.bus.cassette.stamp(self._t)
         return ts
 
     def run_tstates(self, tstates: int) -> None:
@@ -110,11 +121,15 @@ class Model3:
 
 # Keys typed with SHIFT on the Model III (uppercase is unshifted on the
 # real machine's ASCII layout; punctuation differs from a PC keyboard).
-# For boot-test typing we only need the basics. [C]
+# Empirically recovered from the real Rev C ROM's shift table 2026-11-27
+# (probe: hold LSHIFT + each key at READY, read the echo) -- note in
+# particular that '"' is SHIFT+2 and SHIFT+@ is a BACKTICK, the opposite
+# of what the old two-entry guess assumed.  [C]
 KEYBOARD_SHIFTED = {
-    ':': ';',
-    '?': '/',
-    '"': '@',          # Model III: SHIFT+@ gives "
+    '!': '1', '"': '2', '#': '3', '$': '4', '%': '5',
+    '&': '6', "'": '7', '(': '8', ')': '9',
+    '*': ':', '+': ';', '<': ',', '=': '-', '>': '.', '?': '/',
+    '`': '@',
 }
 
 

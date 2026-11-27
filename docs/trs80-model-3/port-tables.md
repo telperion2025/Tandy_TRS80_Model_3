@@ -119,3 +119,46 @@ strong inference, hardware confirmation pending.
 4. **FDC stub reads `0xFF` (floating bus)** [C]. With no WD1793 attached,
    the cold-boot probe at `0x3492` (`in a,(F0h) / inc a / jp z,CASMSG`)
    falls through to the `Cass?` prompt, exactly as a diskless machine.
+
+## Stage 2 hardware corrections: cassette ports (verified 2026-11-27)
+
+Findings from the working CSAVE→CLOAD round trip in this emulator
+(`machine/cassette3.py`, `tests/test_stage2_cassette.py`), cross-read
+against xtrs `trs_io.c` and the Rev C ROM source (kiwisincebirth
+MDL3LEV2.Z80, byte-identical to our ROM). [C] throughout.
+
+5. **CSAVE defaults to the FAST (1500-baud) writer** [C]. `CASDCB` at
+   `0x4211` powers up as `$03`; `SWTC1` at `0x0253` picks the fast
+   vector when it is non-zero. The old "CSAVE = 500 baud" assumption is
+   only true if the baud flag is explicitly cleared.
+
+6. **Fast write law** (BITOUT `0x3335` / BIT0 `0x333E`) [C]. Each bit =
+   one data-2 then data-1 pair on port 0xFF (0xFC-0xFF all decode), MSB
+   first: a 1-bit uses delays `DE=$1217` (measured 2→1 gap 378-381 T),
+   a 0-bit `DE=$2B2F` (≈765 T). Each payload byte is prefixed by a 0
+   START bit (DATAW `0x32BA`). Header (SYNCW `0x329B`): 256 × `0x55`
+   pilot then the `0x7F` fast marker, WITHOUT start bits — **the A5
+   sync is only the SLOW 500-baud format's marker** (SYNCW loads `$A5`
+   and jumps to EXITH without writing it; the fast CLOAD search FDSYNC
+   looks for `0x7F`).
+
+7. **Cassette port read-back** (IN 0xFF) [C]. `(mode latch & 0x7E) |
+   flipflop<<7 | 1500-state bit 0`, where bit 0 is the zero-crossing
+   state (xtrs `cassette_lastnonzero == 1`). The mode mirror means the
+   motor bit (0x02) reads back — idle with the motor on reads 0x02.
+
+8. **The 1500-baud read is INTERRUPT-driven** [C]. SYNCR `0x32DA` writes
+   mask `0x01` (cassette rise, latch bit 0); the RST 38H dispatch routes
+   the active-low status bit to RCASIN `0x3365` (E=1) / FCASIN `0x3369`
+   (E=0), whose CASINT reads IN 0xFF bit 0, compares against the
+   expected edge, and unwinds SEEK (`0x3350`) with the pulse width in
+   C. Consequence for emulators: tape transitions must be delivered by
+   the scheduler between instructions (not lazily at IN time as the
+   Model I's polled 500-baud read allows).
+
+9. **Keyboard SHIFT table (regression fix)** [C]. Empirically recovered
+   from the Rev C ROM: `"` is **SHIFT+2** (not SHIFT+@ — SHIFT+@ is a
+   backtick), `'` is SHIFT+7, `*` SHIFT+:, `+` SHIFT+;, `?` SHIFT+/,
+   `` ` `` SHIFT+@. `machine/model3.py` KEYBOARD_SHIFTED corrected
+   accordingly; the old two-entry guess typed a backtick for `"` and
+   CSAVE answered `?SN Error`.
