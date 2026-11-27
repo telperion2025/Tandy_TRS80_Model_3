@@ -32,3 +32,44 @@ Notes:
 - Provenance: obtained from public archives of the TRS-80 software library for use with the owner's own TRS-80 Model III hardware (owner of this private repo). The two independent copies compared (trs80-62.zip `model3.rom`, kiwisincebirth/TRS-80-ROMS `test-roms/Model3-RevC-2EF8.bin`) are byte-identical.
 
 Load at `0x0000`; the bytes at `0x37E8`/`0x37E9` load into ROM space but are never readable as ROM on real hardware.
+
+## Model I ROMs
+
+### model1_level1.rom
+
+The Tandy TRS-80 Model I **Level I BASIC ROM**, 4,096 bytes, loaded at
+`0x0000` (the whole ROM space on a stock 4 K machine). Stored as
+`model1_level1.rom.b64`.
+
+```sh
+base64 -d roms/model1_level1.rom.b64 > roms/model1_level1.rom
+```
+
+| Hash | Value |
+|---|---|
+| md5 | `1136f64e2c249848f956343862742e1e` |
+
+### model1_level2.rom
+
+The Tandy TRS-80 Model I **Level II BASIC ROM (v1.3, 1982)**, 12,288 bytes:
+ROM A (8 K) + ROM B (4 K), loaded at `0x0000`-`0x2FFF`. Stored as
+`model1_level2.rom.b64`.
+
+```sh
+base64 -d roms/model1_level2.rom.b64 > roms/model1_level2.rom
+```
+
+| Hash | Value |
+|---|---|
+| md5 | `6f0ac8179fa01cc44720da319ce12a92` |
+
+Provenance (both): sourced from the RetroStack/TRS-80-Model-I-System-ROMs
+Option 2x64 pack (`rom_a_L1.bin`; `rom_a_L2_v13.bin` + `rom_b_L2_v13.bin`).
+Boot strings verified in-binary ("R/S L2 BASIC" banner, "MEM SIZE?" prompt,
+"READY"). As with the Model III ROM, these images are private to this repo
+and are for use with the owner's own TRS-80 hardware.
+
+Level I notes: video stores letters as plain ASCII 0x40-0x5F (Level II
+stores them at 0x01-0x1A with bit 6 cleared); the emulator's two-half
+character-ROM decode handles both identically. Level I error messages are
+"WHAT?"/"SORRY", not "?SN ERROR".

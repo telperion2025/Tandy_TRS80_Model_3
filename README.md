@@ -1,8 +1,8 @@
 # Tandy TRS80 Model 3
 
-From-scratch emulator of the Tandy TRS-80 Model III, in Python, targeting macOS and Linux.
+From-scratch emulator of the Tandy TRS-80 Model III, in Python, targeting macOS and Linux. Now extended to also emulate the **TRS-80 Model I (1977)** — see the Model I section below.
 
-Design spec: `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`).
+Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`); Model I in `docs/trs80-model-1/design-spec.md`.
 
 ## Status
 
@@ -43,6 +43,39 @@ Design spec: `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-mod
   passes can be run in chunks. Suites are public domain; fetch
   `zexdoc.com`/`zexall.com` from the `agn453/ZEXALL` GitHub repo.
 
+## Model I (1977) extension
+
+**Stage M1-1 (Model I machine layer + ROM boot, Level I and Level II): COMPLETE.**
+
+- `model1/bus.py` — Model I memory map: ROM 0x0000-0x2FFF (4 K Level I or
+  12 K Level II), VRAM 0x3C00-0x3FFF (1 K), keyboard rows 0x3800-0x3BFF
+  (all rows OR-ed, not one-hot like the Model III; empty sockets read
+  0xFF), interrupt latch 0x37E0-0x37E3 (memory-mapped, **active high**;
+  read returns status AND acks the timer bit; write = mask; M1_TIMER_BIT
+  0x80, M1_DISK_BIT 0x40), printer 0x37E8, cassette select 0x37E4, FDC
+  0x37EC-0x37EF stubbed 0xFF.
+- `model1/video.py` — the Model I video byte decode: 64-glyph character
+  ROM indexed by bits 5-0 with bits 6-7 selecting two 64-glyph halves.
+  Level II stores letters at 0x01-0x1A (bit 6 cleared); Level I stores
+  plain ASCII 0x40-0x5F; both decode identically. 0x80-0xBF = 2x3 block
+  graphics; 0xC0-0xFF aliased by bit 7 (undecoded on real hardware) [S]
+  TBD vs trs80gp.
+- `model1/keyboard.py` — Model I matrix (same rows as the Model III
+  except row 7 = LSHIFT only, plus `[ \ ] ^ _` at row 3 bits 3-7); both
+  shift keys at (7,0).
+- `model1/machine.py` — 1.774080 MHz, 29568 T/frame (60 Hz), timer
+  interrupt every 44352 T (40 Hz). `type_line` uses 3-frame key holds
+  (the Level II KBDDRV scan at 0x03E3 is change-detect with debounce;
+  2-frame holds drop keystrokes).
+- `tests/test_model1_boot.py` — boots the **real Level I and Level II
+  ROMs** to READY on both, types `PRINT 9` and gets ` 9`, checks the
+  Level II banner strings, keyboard OR-decode, and interrupt-latch
+  semantics. All pass. `python3 -m tests.test_model1_boot`
+
+ROM sources and behavioural oracles are curated in
+`resources/trs80-model-1.md`; ROM hashes and provenance in
+`roms/README.md`.
+
 ### Z80 core bugfixes of note
 
 1. **`LD (nn),HL` dropped the high byte** (Stage 1): the whole 16-bit value
@@ -74,9 +107,13 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   quirk.
 - Video wait states are a flat +6 T penalty; exact M-cycle alignment
   deferred to the golden-log pass.
+- Model I: no BREAK key handling, no cassette timing; Level II video
+  aliasing of 0xC0-0xFF [S] TBD vs trs80gp.
 
 Next: Stage 2 — FDC (WD1793 at 1 MHz with the 1024 us watchdog), cassette,
-and ROM BASIC fully functional (variables/math/string functions).
+and ROM BASIC fully functional (variables/math/string functions) on both
+machines.
 
-ROM note: `roms/model3.rom.b64` (Rev C) is private to this repo; it is for use
+ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
+`roms/model1_level2.rom.b64` are private to this repo; they are for use
 with the owner's real hardware.

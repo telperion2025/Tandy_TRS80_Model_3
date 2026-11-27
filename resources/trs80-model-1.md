@@ -1,0 +1,25 @@
+# TRS-80 Model I — Curated Resources
+
+Source collection for the Model I extension of the from-scratch TRS-80 emulator. Companion to this file: `docs/trs80-model-1/design-spec.md` (the design specification). Model III resources live in `resources/trs80-model-3.md`.
+
+## Hardware documentation
+
+- **Model I Technical Reference Manual (Level II, Radio Shack, 1979-1982 editions)** — the original hardware reference; memory map, keyboard matrix, cassette and expansion-interface detail. Scans circulate on archive.org and the trs-80.com documentation hub: ([trs-80.com docs hub](https://www.trs-80.com/sub-publications-manuals-technical.htm)) [TBD: pin the exact archive.org scan we end up citing].
+- **Sams Computerfacts TRS-80 Model I** — schematic folds with signal-level detail (useful for the interrupt latch polarity and video shift-register path): ([archive.org search](https://archive.org/search?query=howard+sams+computerfacts+trs-80+model+I)) [TBD: exact item].
+- **Model I Service Manual (Radio Shack)** — board layouts and troubleshooting flowcharts: ([archive.org search](https://archive.org/search?query=trs-80+model+I+service+manual+radio+shack)) [TBD: exact item].
+
+## Source code oracles
+
+- **xtrs (Tim Mann, later EtchedPixels/xtrs)** — the reference behaviour oracle used for the Model I port: clock 1.774080 MHz, 40 Hz timer interrupt (44352 T), interrupt latch at 0x37E0-0x37E3 (memory-mapped, active-high, read-acknowledges the timer bit, write = mask), keyboard rows 0x3800-0x3BFF OR-ed (NOT one-hot like Model III), printer 0x37E8, cassette select 0x37E4, FDC 0x37EC-0x37EF: ([GitHub](https://github.com/EtchedPixels/xtrs)).
+- **trs80gp (George Phillips)** — timing-accuracy reference for the Model I; its video decode handles the two 64-glyph character-ROM halves the Level II ROM relies on ([S] to settle against it: 0xC0-0xFF aliasing).
+
+## ROM sources and disassemblies
+
+- **kiwisincebirth/TRS-80-ROMS** — documented, buildable source for the official ROMs; the Level II keyboard driver (KBDDRV at 0x03E3, rlc c row walk 0x3801..0x3880 with change-detect against the rollover table at 0x4036) was confirmed from the MDL1REV4.Z80 listing: ([GitHub](https://github.com/kiwisincebirth/TRS-80-ROMS)).
+- **RetroStack/TRS-80-Model-I-System-ROMs** — the ROM binaries this repo wraps (Option 2x64 pack: `rom_a_L1.bin` 4 K Level I; `rom_a_L2_v13.bin` + `rom_b_L2_v13.bin` = 12 K Level II v1.3): ([GitHub](https://github.com/RetroStack/TRS-80-Model-I-System-ROMs)).
+- **trs-80.com ROM hub** — ROM versions and checksums for the Model I: ([trs-80.com](https://www.trs-80.com/main-internal-rom-related.htm)).
+
+## Priority order for open design-spec blockers
+
+1. Technical Reference Manual — confirm the 0x80-0xFF video aliasing and empty-socket reads (we take 0xFF per xtrs).
+2. trs80gp golden traces — video byte decode spot-check against real game screens [TBD].
