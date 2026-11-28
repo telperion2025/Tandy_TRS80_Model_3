@@ -59,24 +59,43 @@ class Video:
     def cell(self, row: int, col: int) -> int:
         return self.bus.vram[row * SCREEN_COLS + col]
 
+    def char(self, code: int) -> str:
+        """One printed character (graphics/compression codes are blank)."""
+        if 0x20 <= code < 0x7F:
+            return chr(code)
+        if code == 0x00 or code >= 0x80:
+            # Graphics / compression codes are blank in the text view;
+            # the ROM's blinking cursor is a graphics byte (0xB0).
+            return ' '
+        # 0x01-0x1F: the 32 special display codes.
+        return '\u2588'
+
     def text_line(self, row: int) -> str:
-        out = []
-        for col in range(SCREEN_COLS):
-            c = self.cell(row, col)
-            if 0x20 <= c < 0x7F:
-                out.append(chr(c))
-            elif c == 0x00 or c >= 0x80:
-                # Graphics / compression codes are blank in the text view;
-                # the ROM's blinking cursor is a graphics byte (0xB0).
-                out.append(' ')
-            else:
-                # 0x01-0x1F: the 32 special display codes.
-                out.append('\u2588')
-        return ''.join(out).rstrip()
+        return ''.join(self.char(self.cell(row, col))
+                       for col in range(SCREEN_COLS)).rstrip()
+
+    def expanded_line(self, row: int) -> str:
+        """Text line honouring the MODSEL 32-column bit.
+
+        ``screen_text()`` deliberately stays 64-column so all earlier
+        acceptance checks keep working; this parallel view exposes the
+        doubled 32-character display without disturbing them.  [C per TRM]
+        """
+        if not getattr(self.bus, 'modsel', False):
+            return self.text_line(row)
+        return ''.join(self.char(self.cell(row, col)) * 2
+                       for col in range(SCREEN_COLS // 2)).rstrip()
 
     def screen_text(self) -> str:
         """Non-empty lines, top to bottom, stripped of trailing spaces."""
         lines = [self.text_line(r) for r in range(SCREEN_ROWS)]
+        while lines and not lines[-1]:
+            lines.pop()
+        return '\n'.join(lines)
+
+    def screen_text_32(self) -> str:
+        """MODSEL-aware text view (32 doubled columns when latched)."""
+        lines = [self.expanded_line(r) for r in range(SCREEN_ROWS)]
         while lines and not lines[-1]:
             lines.pop()
         return '\n'.join(lines)

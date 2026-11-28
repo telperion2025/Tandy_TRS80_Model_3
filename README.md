@@ -207,6 +207,36 @@ as an internal golden baseline; external trs80gp trace comparison pending.**
   physical raster checks (including the 3×4-dot squot), DAC law/PCM timing
   and motor-on switch checks, and the golden-log verification. All pass.
 
+**Stage 5 (polish): COMPLETE for cassette containers, MODSEL, save states
+and host-key coverage; external trs80gp trace comparison still pending.**
+
+- `media/cassette_media.py` — shared, machine-independent CAS/WAV layer. It
+  converts captured `out_events` ↔ edge timelines ↔ CAS byte streams ↔ mono
+  8-bit PCM WAV, for Level I 250, Level II/Model III 500 and Model III 1500
+  baud. `CassetteFormat` builds synthetic Level I / Level II / Model III
+  files; `load_cas()` fingerprints leaders/sync words and `load_wav()`
+  recovers both the edge list and CAS bytes. No proprietary tape image is
+  shipped. `media/wav_to_transitions()` produces machine-ready
+  `in_transitions` for either cassette port.
+- `tests/test_stage5_media.py` — host-side round trips in all four dialects
+  (CAS → pulses → WAV → pulses → CAS byte-for-byte) plus four ROM-driven
+  end-to-end checks: Model I Level I/II and Model III 500/1500 CSAVE → WAV →
+  CLOAD → LIST. `python3 -m tests.test_stage5_media`
+- `state.py` — explicit versioned snapshots. CPU scalars use the ZEX
+  whitelist; machine clock, RAM/VRAM, keyboard, cassette, interrupt latches,
+  MODSEL and idle FDC registers are included. The ROM is stored only as a
+  SHA-256 digest, disk media must be remounted, and an in-flight FDC command
+  is rejected. Both machines expose `save_state()` / `load_state()`, plus
+  `state.save_file()` / `state.load_file()`.
+- `machine/video.py` / `model1/video.py` — `screen_text_32()` renders the
+  latched 32-column MODSEL view by doubling characters; `screen_text()` is
+  deliberately unchanged so every earlier acceptance assertion still holds.
+- `machine/keyboard.py` / `model1/keyboard.py` — `typing_key()` maps host
+  characters to matrix key + SHIFT for lowercase letters and all supported
+  shifted punctuation. Both `type_line()` implementations use it; uppercase
+  timing/pulses are unchanged, so the golden timing log still matches.
+  `tests/test_stage5_polish.py` covers keys, MODSEL and save states.
+
 ROM sources and behavioural oracles are curated in
 `resources/trs80-model-1.md`; ROM hashes and provenance in
 `roms/README.md`.
@@ -251,15 +281,14 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   aliasing is settled: another copy of 0x80-0xBF per xtrs
   `trs_screen_write_char` [C]. Cassette port M1-2 complete: Level II and
   Level I CSAVE→CLOAD round trips both verified. M1-4 pixel renderer and
-  cassette-aux sound are in place; remaining nicety: .cas/.wav container
-  import-export.
+  cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
+  import/export for both cassette dialects.
 
-Next: Stage 5 polish — MODSEL/save states, `.cas`/`.wav` containers and
-fuller host-key coverage for lowercase/punctuation on both machines, plus
-external trs80gp trace comparison for the timing approximations. Floppy
-hardware is in place, but real TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS boot
-validation (on both machines) still needs a lawful system disk image; the
-Model I TRSDOS 2.3 path also lacks an EI boot ROM.
+Next: external trs80gp trace comparison for the remaining timing
+approximations (R +2/instruction, `BIT (HL)` X/Y, flat Model III video wait
+states). Floppy hardware is in place, but real TRSDOS 1.3 / LDOS / NEWDOS /
+DOSPLUS boot validation (on both machines) still needs a lawful system disk
+image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM.
 
 ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
 `roms/model1_level2.rom.b64` are private to this repo; they are for use

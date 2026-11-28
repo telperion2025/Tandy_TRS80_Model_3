@@ -59,10 +59,29 @@ class Keyboard:
 
 
 # Keys typed with SHIFT on the Model I.  Uppercase is unshifted; lowercase
-# would be shifted but the hardware renders it as graphics, so scripted
-# text uses uppercase only.  Punctuation differs from a PC keyboard.  [C]
+# holds SHIFT, though the Model I ROM renders shifted letters as graphics,
+# so BASIC echo remains upper case.  Punctuation differs from a PC keyboard.  [C]
 KEYBOARD_SHIFTED = {
     '!': '1', '"': '2', '#': '3', '$': '4', '%': '5',
     '&': '6', "'": '7', '(': '8', ')': '9',
     '*': ':', '+': ';', '<': ',', '=': '-', '>': '.', '?': '/',
 }
+
+
+def typing_key(ch: str) -> tuple[str, bool]:
+    """Host character -> (matrix key name, SHIFT held).
+
+    Uppercase letters and the unshifted punctuation printed on the keycaps
+    are typed bare; lowercase letters and the shifted punctuation in
+    :data:`KEYBOARD_SHIFTED` hold SHIFT.  This is the mapping used by
+    :meth:`model1.machine.Model1.type_line`; exposing it keeps host-key
+    coverage testable without depending on ROM echo timing.  [C]
+    """
+    if ch == ' ':
+        return 'SPACE', False
+    if ch.isalpha():
+        return ch.upper(), ch.islower()
+    base = KEYBOARD_SHIFTED.get(ch)
+    if base is not None:
+        return base, True
+    return ch.upper(), False

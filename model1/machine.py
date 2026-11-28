@@ -31,7 +31,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from z80 import Z80                      # noqa: E402
 from model1.bus import Model1Bus        # noqa: E402
-from model1.keyboard import Keyboard, KEYBOARD_SHIFTED  # noqa: E402
+from model1.keyboard import Keyboard, KEYBOARD_SHIFTED, typing_key  # noqa: E402
 from model1.video import Video          # noqa: E402
 
 CPU_HZ = 1_774_080
@@ -103,9 +103,8 @@ class Model1:
         Level II debounce loop needs ~3 frames per hold -- at 2 frames it
         dropped keystrokes (observed: "PRINT" echoed as "PRIN"). [C]
         """
-        for ch in text.upper():
-            key = KEYBOARD_SHIFTED.get(ch, ch)
-            shift = key != ch
+        for ch in text:
+            key, shift = typing_key(ch)
             if ch == ' ':
                 key = 'SPACE'
             if shift:
@@ -140,3 +139,8 @@ def load_rom(path: str) -> bytes:
         pass
     raise ValueError("Model I ROM must be 4K (Level I) or 12K (Level II), "
                      "raw or base64")
+
+
+# Stage 5: versioned save states (explicit fields, no ROM bytes in snapshot).
+from state import attach as _attach_state  # noqa: E402
+_attach_state(Model1)

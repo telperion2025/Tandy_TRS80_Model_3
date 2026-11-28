@@ -23,6 +23,16 @@ documents this for the Model III.  We model it because protection code and
 fast typing both trip it on hardware.  [C]
 """
 
+# Shifted punctuation recovered empirically from the real Rev C ROM's shift
+# table (hold LSHIFT + key at READY, read the echo).  ``"`"`` is SHIFT+@, and
+# ``'"'`` is SHIFT+2 -- the opposite of a US PC layout.  [C]
+SHIFTED_KEY = {
+    '!': '1', '"': '2', '#': '3', '$': '4', '%': '5',
+    '&': '6', "'": '7', '(': '8', ')': '9',
+    '*': ':', '+': ';', '<': ',', '=': '-', '>': '.', '?': '/',
+    '`': '@',
+}
+
 # (row, bit) for each key.  Bit values 1..128.
 KEY_MATRIX = {
     '@': (0, 0x01), 'A': (0, 0x02), 'B': (0, 0x04), 'C': (0, 0x08),
@@ -114,3 +124,21 @@ class Keyboard:
                         self.rows[rb] |= ba
                     if rc == rb and bc == ba:
                         self.rows[ra] |= bb
+
+
+def typing_key(ch: str) -> tuple[str, bool]:
+    """Host character -> (matrix key name, SHIFT held).
+
+    Uppercase letters (and the punctuation printed on the keycaps) are
+    unshifted; lowercase letters and the entries in
+    :data:`machine.model3.KEYBOARD_SHIFTED` hold SHIFT.  The Model III ROM
+    renders shifted letters as true lowercase, unlike the Model I.  [C]
+    """
+    if ch == ' ':
+        return 'SPACE', False
+    if ch.isalpha():
+        return ch.upper(), ch.islower()
+    base = SHIFTED_KEY.get(ch)
+    if base is not None:
+        return base, True
+    return ch.upper(), False

@@ -28,7 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from z80 import Z80          # noqa: E402
 from machine.bus import Model3Bus        # noqa: E402
-from machine.keyboard import Keyboard    # noqa: E402
+from machine.keyboard import Keyboard, SHIFTED_KEY, typing_key  # noqa: E402
 from machine.video import Video         # noqa: E402
 
 CPU_HZ = 2_027_500          # 10.1376 MHz master / 5
@@ -119,9 +119,8 @@ class Model3:
         still what a fast human typist looks like to the machine.
         SHIFT is held alongside keys that need it.  [C]
         """
-        for ch in text.upper():
-            shift = ch in KEYBOARD_SHIFTED
-            key = KEYBOARD_SHIFTED.get(ch, ch)
+        for ch in text:
+            key, shift = typing_key(ch)
             if ch == ' ':
                 key = 'SPACE'
             if shift:
@@ -144,12 +143,7 @@ class Model3:
 # (probe: hold LSHIFT + each key at READY, read the echo) -- note in
 # particular that '"' is SHIFT+2 and SHIFT+@ is a BACKTICK, the opposite
 # of what the old two-entry guess assumed.  [C]
-KEYBOARD_SHIFTED = {
-    '!': '1', '"': '2', '#': '3', '$': '4', '%': '5',
-    '&': '6', "'": '7', '(': '8', ')': '9',
-    '*': ':', '+': ';', '<': ',', '=': '-', '>': '.', '?': '/',
-    '`': '@',
-}
+KEYBOARD_SHIFTED = SHIFTED_KEY   # kept for callers/tests that import it here
 
 
 def load_rom(path: str) -> bytes:
@@ -167,3 +161,8 @@ def load_rom(path: str) -> bytes:
             pass
         raise ValueError("ROM must be 14K (raw or base64)")
     return data
+
+
+# Stage 5: versioned save states (explicit fields, no ROM bytes in snapshot).
+from state import attach as _attach_state  # noqa: E402
+_attach_state(Model3)

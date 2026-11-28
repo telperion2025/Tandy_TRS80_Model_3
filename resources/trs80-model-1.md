@@ -28,8 +28,10 @@ Source collection for the Model I extension of the from-scratch TRS-80 emulator.
 ## Priority order for open design-spec blockers
 
 1. Technical Reference Manual — confirm empty-socket reads (we take 0xFF per xtrs) and the exact 14.31818 MHz crystal division.
-2. Cassette containers — .cas/.wav import-export for the pulse-capture format (the port law itself is settled and round-trip verified).
+2. Cassette containers — DONE in Stage 5 (`media/cassette_media.py`); 250/500/1500-baud CAS/WAV round trips and real-ROM CLOAD from WAV are covered by `tests/test_stage5_media.py`.
 
 Settled 2026-11-27: 0xC0-0xFF video aliasing (another copy of 0x80-0xBF, per xtrs `trs_screen_write_char`); BREAK as plain matrix key (6, bit 2), no NMI; 0x37E4 = cassette unit select (bit 0 = unit 2, per xtrs `trs_cassette_select`); the full cassette port 0xFF law (per xtrs `trs_io.c` + the Level II ROM source MDL1LEV2.Z80 — CTPULS/CASOUT/CWRTON/CSAVE/CTBIT/CLOAD, verified with a CSAVE→CLOAD round trip in this emulator).
 
 Settled 2026-11-28: the Level I CSAVE→CLOAD→LIST round trip (128-zero leader, `A5`, big-endian `4200`/end addresses, verbatim program bytes, zero-sum checksum) against the Level I ROM disassembly; and BREAK at READY through both real ROMs (Level I reprints `READY`, Level II re-prompts with `>`, both abandon a partial line).
+
+Settled 2026-11-28 (Stage 5): the shared CAS/WAV byte laws (FM clock/data pulse framing at 250/500 baud, 0x55 pilot + 0x7F marker + start-framed payload at 1500 baud) now round-trip through `media/cassette_media.py`, including ROM-driven CSAVE → WAV → CLOAD → LIST for Level I and Level II. The Model I MODSEL latch is exposed via `Video.screen_text_32()` without changing `screen_text()`.

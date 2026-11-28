@@ -221,8 +221,9 @@ this repo, for use with the owner's real hardware.
 - **M1-1**: bus + keyboard + video + machine loop + Level I and
   Level II boot to READY, `PRINT 9` on both. ✔
 - **M1-2**: cassette port hardware. ✔ COMPLETE 2026-11-28 (port law +
-  pulse capture/injection + Level II *and* Level I CSAVE→CLOAD round trips;
-  remaining nicety: .cas/.wav container import-export).
+  pulse capture/injection + Level II *and* Level I CSAVE→CLOAD round trips).
+  Stage 5 adds `.cas`/`.wav` container import/export via the shared
+  `media/cassette_media.py` layer.
 - **M1-3**: Expansion Interface: FDC (WD1771 Type I-IV, JV1/DMK images),
   RS-232 and clock. ✔ COMPLETE at the hardware/register level 2026-11-28
   (`tests/test_model1_ei.py`, all existing suites still pass). Full TRSDOS
@@ -238,3 +239,10 @@ this repo, for use with the owner's real hardware.
   External trs80gp trace comparison against that baseline is still pending
   (the committed golden is the emulator's own deterministic trace); the
   documented R/BIT/INI approximations are unchanged.
+- **Stage 5**: polish. ✔ COMPLETE 2026-11-28 for `.cas`/`.wav` containers,
+  MODSEL 32-column rendering, explicit versioned save states and host-key
+  coverage (lowercase + shifted punctuation) on both models.
+  `tests/test_stage5_media.py` proves four container round trips and real-ROM
+  CSAVE → WAV → CLOAD → LIST for Level I and Level II;
+  `tests/test_stage5_polish.py` covers keys, MODSEL and snapshots. External
+  trs80gp trace comparison remains pending.

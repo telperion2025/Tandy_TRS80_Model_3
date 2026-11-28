@@ -1,0 +1,185 @@
+"""Versioned, explicit save states for Model I and Model III machines.
+
+Only architectural / machine state is serialized.  The ROM is identified by
+a SHA-256 digest (never copied into a snapshot), attached disk media must be
+mounted again by the caller on restore, and an in-flight FDC command makes
+saving an error rather than silently producing an unresumable file.  All
+values are plain ints/bools/strings/bytes/bytearrays/lists/tuples/sets/dicts
+so ``pickle`` stays deterministic; no CPU opcode tables or bound-method
+callbacks are included.  Only load snapshots from a trusted source.
+
+Snapshots are deliberately *not* a substitute for the ZEX runner's
+instruction-level checkpoints: they capture the whole machine (clock,
+keyboard, cassette, interrupt latches, MODSEL) at a convenient host moment.
+
+Confidence: [S] on the chosen schema; the individual fields are [C] from the
+existing port/timing acceptance suites.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import os
+import pickle
+
+STATE_VERSION = 1
+
+CPU_KEYS = (
+    "a", "f", "b", "c", "d", "e", "h", "l",
+    "a_", "f_", "b_", "c_", "d_", "e_", "h_", "l_",
+    "ix", "iy", "sp", "pc", "i", "r", "im",
+    "iff1", "iff2", "int_line", "nmi_line", "halted",
+    "_pfx", "_disp_used", "_ei_pending", "_ei_waited",
+    "_and_h", "_last_ts_extra",
+)
+
+CLOCK_KEYS = ("_t", "_next_timer", "_next_rtc", "_vram_waits")
+
+BUS_SCALARS = (
+    "irq_latch", "irq_status", "irq_mask", "nmi_mask", "nmi_pending",
+    "motor_timeout", "front_panel_reset", "diswait", "enextio",
+    "enaltset", "modsel", "cas_motor", "cas_select", "cas_in_level",
+    "cas_in_bit500", "cas_in_bit1500", "cas_out", "printer_status",
+    "rtc_pending", "drvsel", "_fdc_acc", "t",
+)
+
+FDC_SKIP = {"bus", "drives", "_pending", "_done"}
+_SKIP = object()
+
+
+def _clone(value):
+    """Plain-data deep copy, or ``_SKIP`` for callbacks/live objects.
+
+    Tuples/sets/dicts matter here: cassette event logs are ``(t, level)``
+    tuples, the keyboard tracks held keys in a set, and the FDC keeps sector
+    ranges as tuples.  Bytearrays must stay bytearrays so later ``extend()``
+    calls still work after a restore.  [S]
+    """
+    if isinstance(value, (int, float, bool, str, bytes, type(None))):
+        return value
+    if isinstance(value, bytearray):
+        return bytearray(value)
+    if isinstance(value, tuple):
+        clone = tuple(_clone(item) for item in value)
+        return _SKIP if any(item is _SKIP for item in clone) else clone
+    if isinstance(value, list):
+        clone = [_clone(item) for item in value]
+        return _SKIP if any(item is _SKIP for item in clone) else clone
+    if isinstance(value, set):
+        clone = {_clone(item) for item in value}
+        return _SKIP if any(item is _SKIP for item in clone) else clone
+    if isinstance(value, dict) and all(_clone(key) is not _SKIP
+                                       and _clone(item) is not _SKIP
+                                       for key, item in value.items()):
+        return {_clone(key): _clone(item) for key, item in value.items()}
+    return _SKIP
+
+
+def _plain(obj) -> dict:
+    """Copy only plain-data attributes (never callbacks or live objects)."""
+    state = {}
+    for key, value in vars(obj).items():
+        clone = _clone(value)
+        if clone is not _SKIP:
+            state[key] = clone
+    return state
+
+
+def capture(machine) -> dict:
+    """Return a versioned snapshot of ``machine``'s current state."""
+    bus = machine.bus
+    fdc = getattr(bus, "fdc", None)
+    if fdc is not None and (getattr(fdc, "_pending", None) is not None or
+                            getattr(fdc, "_done", None) is not None):
+        raise ValueError("cannot save state with an in-flight FDC command")
+    snapshot = {
+        "version": STATE_VERSION,
+        "kind": type(machine).__name__,
+        "cpu": {key: getattr(machine.cpu, key) for key in CPU_KEYS},
+        "clock": {key: copy.deepcopy(getattr(machine, key))
+                  for key in CLOCK_KEYS if hasattr(machine, key)},
+        "rom_sha256": hashlib.sha256(bytes(bus.rom)).hexdigest(),
+        "ram": bytes(bus.ram),
+        "vram": bytes(bus.vram),
+        "bus": {key: copy.deepcopy(getattr(bus, key)) for key in BUS_SCALARS
+                if hasattr(bus, key)},
+        "keyboard": _plain(machine.keyboard),
+        "cassette": _plain(bus.cassette),
+        "printer_output": list(getattr(bus, "printer_output", [])),
+        "fdc": None if fdc is None else {
+            key: value for key, value in _plain(fdc).items()
+            if key not in FDC_SKIP
+        },
+        "fdc_drives": [] if fdc is None else [
+            None if drive is None else getattr(drive, "path", None)
+            for drive in fdc.drives
+        ],
+    }
+    return snapshot
+
+
+def restore(machine, snapshot: dict) -> None:
+    """Restore a snapshot captured from the same machine/ROM combination."""
+    if snapshot.get("version") != STATE_VERSION:
+        raise ValueError(f"unsupported save-state version: {snapshot.get('version')}")
+    if snapshot.get("kind") != type(machine).__name__:
+        raise ValueError("save state belongs to a different machine")
+    bus = machine.bus
+    digest = hashlib.sha256(bytes(bus.rom)).hexdigest()
+    if digest != snapshot.get("rom_sha256"):
+        raise ValueError("save state was captured with a different ROM")
+    for key, value in snapshot["cpu"].items():
+        setattr(machine.cpu, key, value)
+    for key, value in snapshot["clock"].items():
+        setattr(machine, key, copy.deepcopy(value))
+    bus.ram[:] = snapshot["ram"]
+    bus.vram[:] = snapshot["vram"]
+    for key, value in snapshot["bus"].items():
+        setattr(bus, key, copy.deepcopy(value))
+    for obj_key, saved in (("keyboard", snapshot["keyboard"]),
+                           ("cassette", snapshot["cassette"])):
+        target = machine.keyboard if obj_key == "keyboard" else bus.cassette
+        for key, value in saved.items():
+            setattr(target, key, copy.deepcopy(value))
+    if hasattr(bus, "printer_output"):
+        bus.printer_output[:] = list(snapshot["printer_output"])
+    fdc = getattr(bus, "fdc", None)
+    saved_fdc = snapshot["fdc"]
+    if (fdc is None) != (saved_fdc is None):
+        raise ValueError("save state FDC configuration does not match")
+    if fdc is not None:
+        mounted = [None if drive is None else getattr(drive, "path", None)
+                   for drive in fdc.drives]
+        if mounted != snapshot["fdc_drives"]:
+            raise ValueError("mount the same disk media before restoring")
+        for key, value in saved_fdc.items():
+            setattr(fdc, key, copy.deepcopy(value))
+
+
+def save_file(machine, path: str | os.PathLike[str]) -> dict:
+    """Capture state, write it to ``path`` and return the snapshot."""
+    snapshot = capture(machine)
+    with open(path, "wb") as fh:
+        pickle.dump(snapshot, fh, protocol=4)
+    return snapshot
+
+
+def load_file(machine, path: str | os.PathLike[str]) -> None:
+    """Load a snapshot written by :func:`save_file`."""
+    with open(path, "rb") as fh:
+        restore(machine, pickle.load(fh))
+
+
+def attach(machine_class):
+    """Add ``save_state()`` / ``load_state()`` to a machine class."""
+    def save_state(self):
+        return capture(self)
+
+    def load_state(self, snapshot):
+        restore(self, snapshot)
+
+    if not hasattr(machine_class, "save_state"):
+        machine_class.save_state = save_state
+    if not hasattr(machine_class, "load_state"):
+        machine_class.load_state = load_state
+    return machine_class

@@ -134,24 +134,36 @@ class Video:
     def cell(self, row: int, col: int) -> int:
         return self.bus.vram[row * SCREEN_COLS + col]
 
+    def char(self, code: int) -> str:
+        """Render one VRAM byte as text (graphics -> filled block)."""
+        ch = display_char(code)
+        if ch:
+            return ch
+        if code == 0x00 or code == 0x20:
+            return ' '
+        return '\u2588'
+
     def text_line(self, row: int) -> str:
-        out = []
-        for col in range(SCREEN_COLS):
-            c = self.cell(row, col)
-            ch = display_char(c)
-            if ch:
-                out.append(ch)
-            elif c == 0x00 or c == 0x20:
-                out.append(' ')
-            else:
-                # graphics codes render as a filled block so graphics
-                # tests can eyeball them
-                out.append('\u2588')
-        return ''.join(out).rstrip()
+        return ''.join(self.char(self.cell(row, col))
+                       for col in range(SCREEN_COLS)).rstrip()
+
+    def expanded_line(self, row: int) -> str:
+        """Text line honouring the cassette port's 32-column MODSEL latch."""
+        if not getattr(self.bus.cassette, 'modesel', False):
+            return self.text_line(row)
+        return ''.join(self.char(self.cell(row, col)) * 2
+                       for col in range(SCREEN_COLS // 2)).rstrip()
 
     def screen_text(self) -> str:
         """Non-empty lines, top to bottom, stripped of trailing spaces."""
         lines = [self.text_line(r) for r in range(SCREEN_ROWS)]
+        while lines and not lines[-1]:
+            lines.pop()
+        return '\n'.join(lines)
+
+    def screen_text_32(self) -> str:
+        """MODSEL-aware text view (32 doubled columns when latched)."""
+        lines = [self.expanded_line(r) for r in range(SCREEN_ROWS)]
         while lines and not lines[-1]:
             lines.pop()
         return '\n'.join(lines)

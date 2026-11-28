@@ -61,19 +61,19 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 ### 4.3 Video (`video.py`)
 
 - The Model III display is a character-cell grid: byte code points map to a 64-char ASCII subset plus 128 graphics cells, each graphics cell divided into 2×3 blocks by the individual bits (bit 0 = top-left, etc.) [C].
-- Render 64×16 and the ROM's 32×16 (business/word processing) mode by scaling; the 32-char mode is MODSEL character-width doubling, not a second video RAM layout [C].
+- Render 64×16 and the ROM's 32×16 (business/word processing) mode by scaling; the 32-char mode is MODSEL character-width doubling, not a second video RAM layout [C]. Stage 5 exposes this as `Video.screen_text_32()`; `screen_text()` stays 64-column so earlier assertions are unchanged.
 - Output: a 640×240 black-and-white framebuffer, blitted at 60 fps by the host frontend. No CRT timing emulation; re-render only dirty video-RAM bytes.
 - Ship a code-point→index font table derived from the ROM or a clean redraw (avoid verbatim Tandy font data lifted from other emulators).
 
 ### 4.4 Keyboard (`keyboard.py`)
 
 - 8×8 key matrix strobed by KYBD* at `0x3800–0x3BFF`; full keycap↔(address,bit) map in `reference-data.md` (e.g. ENTER/CLEAR/BREAK/arrows/SPACE at `0x3840`, LEFT/RIGHT SHIFT, CONTROL, CAPS, F1–F3 at `0x3880`) [C]. No port `0xFE` on the Model III [C].
-- Host frontend maps a host key event to (row, bit), so all 65 keys work incl. BREAK, four arrow keys, CLEAR. BREAK must deliver the ROM's expected key-matrix code and jump behaviour, not a hard CPU reset [S].
+- Host frontend maps a host key event to (row, bit), so all 65 keys work incl. BREAK, four arrow keys, CLEAR. BREAK must deliver the ROM's expected key-matrix code and jump behaviour, not a hard CPU reset [S]. Stage 5 adds `typing_key()` for lowercase letters and the full supported shifted-punctuation set; the BASIC ROM still echoes keywords in upper case.
 
 ### 4.5 Cassette (`cassette.py`)
 
 - Both ROM formats: 500 baud and 1500 baud (Model III fast tape) [C from TRM]. 500 baud: 250 µs output pulse, Model I-compatible read circuitry. 1500 baud: output squarewave varying **1320–2680 Hz** (data 01H → 1320 Hz, 02H → 2680 Hz per the TRM's 1500-baud write circuitry); input via zero-crossing detector feeding rising/falling-edge flip-flops, either of which can raise an INT (only one edge latch enabled at a time; reading port `0xFF` clears them) [C].
-- Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor controlled by CASMOTORON (port `0xEC` bit 1, relay); BASIC reads the tape through port `0xFF` (bit 7 = 500 baud, bit 0 = 1500 baud) [C].
+- Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. Stage 5 implements this in the shared `media/cassette_media.py`: mono 8-bit PCM WAV and CAS byte streams at 500/1500 baud, with machine-ready `in_transitions`. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor controlled by CASMOTORON (port `0xEC` bit 1, relay); BASIC reads the tape through port `0xFF` (bit 7 = 500 baud, bit 0 = 1500 baud) [C].
 - Leader/sync/header/block layouts documented in `reference-data.md`: 500-baud leader = 255 zero bytes + sync `0xA5`; 1500-baud = 256 × `0x55` + sync `0x7F`; BASIC/SYSTEM/EDTASM/Level-I block structures defined [CLOSED].
 
 ### 4.6 Floppy (`machine/fdc.py`, `machine/disk.py`)
@@ -115,7 +115,7 @@ tests/  assets/
 3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
 5. **Stage 4 — floppy**: COMPLETE at the hardware/synthetic-boot level (2026-11-28). WD1793 at `0xF0–0xF3`, JV1/JV3/DMK content-fingerprinted images, real-ROM boot of a clean-room synthetic DOS sector at `0x4300` and a `DIR` command. Full TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS boot remains BLOCKED pending a lawful system disk; see the Stage 4 validation section.
-6. **Stage 5 — polish**: NOT STARTED. Sound via aux line, printer buffer, UI wrapper, save states, pixel framebuffer and MODSEL rendering.
+6. **Stage 5 — polish**: COMPLETE for cassette containers, save states, host keys and MODSEL rendering (2026-11-28). `media/cassette_media.py` round-trips CAS/WAV at 250/500/1500 baud; `state.py` provides explicit versioned snapshots; `typing_key()` covers lowercase and shifted punctuation; `Video.screen_text_32()` renders the MODSEL latch without changing `screen_text()`. External trs80gp trace comparison, a host UI wrapper and sound/printer frontends remain open.
 
 ### Stage 3 validation (2026-11-28)
 
