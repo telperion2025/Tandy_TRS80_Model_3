@@ -1,4 +1,4 @@
-"""Stage M1-1 of the TRS-80 Model I emulator: the machine layer.
+"""TRS-80 Model I emulator: machine layer plus optional Expansion Interface.
 
 Reuses the Stage 0 Z80 core (z80/) unchanged.  See
 docs/trs80-model-1/design-spec.md for the hardware facts this implements.

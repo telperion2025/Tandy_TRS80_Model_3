@@ -14,8 +14,10 @@ Interface. The 12 KB Level II ROM (v1.3, 1978–79 upgrade) is supported as a
 second ROM option because it is the software platform the Model I is best
 remembered by.
 
-Out of scope for v1: Expansion Interface (FDC/WD1771, RS-232, printer buffer,
-clock/timer chip details beyond the interrupt source), lowercase kits,
+The original base-machine scope is unchanged (diskless; no Expansion
+Interface).  M1-3 adds an **optional** EI: WD1771 FDC (JV1/DMK), RS-232 and
+a Tic-Toc-80/MSM5832 clock.  It is not fitted by default, so M1-1/M1-2
+behaviour is preserved.  Still out of scope: printer buffer, lowercase kits,
 Stringy Floppy, hi-res graphics boards, gate-level accuracy. [C]
 
 ## 2. Host machine model
@@ -49,11 +51,12 @@ Stringy Floppy, hi-res graphics boards, gate-level accuracy. [C]
 | Range | Contents |
 |---|---|
 | `0x0000–0x0FFF` | ROM (Level I) — or `0x0000–0x2FFF` ROM (Level II) |
-| `0x1000–0x37DF` | unmapped in the base machine (reads 0xFF) [S per xtrs] |
-| `0x37E0–0x37E3` | **Expansion Interface interrupt latch**: read = status (active HIGH, 1 = requesting), write = mask register. A read acknowledges and clears the timer bit [C per xtrs `trs_interrupt_latch_read`] |
+| `0x1000–0x37DB` | unmapped in the base machine (reads 0xFF) [S per xtrs] |
+| `0x37DC–0x37DF` | optional Tic-Toc-80/MSM5832 clock (M1-3), mapped only when an EI with a clock card is fitted; otherwise reads 0xFF [C] |
+| `0x37E0–0x37E3` | **EI interrupt latch**: read = status (active HIGH, 1 = requesting); a read acknowledges and clears the timer bit. The WRITE side is the **drive/side select latch** (`TRSDISK_SELECT`), not a mask register [C per xtrs `trs_interrupt_latch_read`, `trs_disk_select_write`] |
 | `0x37E4` | cassette unit select (write; bit 0 = cassette 2 — xtrs itself only implements unit 1 and errors on bit 0 set) [C per xtrs `trs_cassette_select`] |
 | `0x37E8` | line printer: read status / write data (memory-mapped alias) [C per xtrs] |
-| `0x37EC–0x37EF` | WD1771 FDC registers (Expansion Interface; stubbed, no controller → reads 0xFF) [C per xtrs, diskless base machine] |
+| `0x37EC–0x37EF` | WD1771 FDC: status/command, track, sector, data. With no EI fitted the window floats high (0xFF); with an EI but no disk the FDC reports NOT READY [C per xtrs `trs_disk.h`] |
 | `0x3800–0x3BFF` | keyboard matrix (see below) |
 | `0x3C00–0x3FFF` | 1 KB video RAM |
 | `0x4000–0xFFFF` | RAM (4/16/48 KB) |
@@ -119,19 +122,28 @@ TK(6,2) + `trs_interrupt.c` "NMIs (M3/4/4P only)"].
   - Verified end-to-end: Level II CSAVE captured → decoded (leader/A5/
     D3D3D3/'T'/program image byte-identical to RAM) → re-injected as tape
     input → CLOAD → LIST shows the program.  `tests/test_model1_cassette.py`.
+- `0xE0` — emulator-only interrupt mask convenience. A real Model I has no
+  interrupt mask register; the INT line is asserted whenever the active-high
+  latch is nonzero (xtrs does this). Default 0xFF so the unmodified ROMs see
+  the timer interrupt. Writes to memory `0x37E0-3` are drive/side select,
+  **not** mask writes.
+- `0xE8–0xEB` — optional EI RS-232 (TR1602-style): E8 modem status / master
+  reset, E9 DIP switches / baud, EA status / line control, EB data. With no
+  EI fitted the ports float high. [C per xtrs `trs_uart.h`]
 - Everything else: unmapped; reads 0xFF (bus floats high), writes ignored
-  [S per xtrs]. (The Expansion Interface UART/FDC ports arrive with the
-  EI scope.)
+  [S per xtrs].
 
 ## 5. Interrupts [C per xtrs `trs_interrupt.c`]
 
-- One maskable source set in the EI latch: **timer bit 0x80** (the EI's
-  40 Hz clock — `TIMER_HZ_1 = 40`; 44352 T-states at 1.774080 MHz), plus
-  disk bit 0x40 (EI FDC INTRQ; stubbed low).
+- Two sources in the EI latch: **timer bit 0x80** (the EI's 40 Hz clock —
+  `TIMER_HZ_1 = 40`; 44352 T-states at 1.774080 MHz) and **disk bit 0x40**
+  (WD1771 INTRQ). With no EI the timer latch is still emulated for M1-1
+  compatibility, but the disk bit stays low.
 - Latch read (0x37E0–0x37E3) returns the latch **as-is, active high** —
   the opposite of the Model III's active-low status port — and
-  acknowledges the timer bit. Mask write stores the enabled set; the INT
-  line asserts while `latch & mask` is nonzero.
+  acknowledges the timer bit. A real Model I has no mask register; this
+  emulator's convenience mask is written at port `0xE0`, and the INT line
+  asserts while `latch & mask` is nonzero.
 - NMI: the reset button only (SYSRES*); not modelled in v1.
 - Level I BASIC runs with interrupts disabled; Level II enables the
   timer (mask 0x80) to drive TIME$. Both boot paths verified in tests.
@@ -145,6 +157,36 @@ TK(6,2) + `trs_interrupt.c` "NMIs (M3/4/4P only)"].
    `READY`. `PRINT 9` evaluates through the same EVAL/FRMEVL path validated
    on the Model III [C: the v1.3 ROM shares the Microsoft Level II lineage;
    banner and prompt strings verified in the ROM image].
+3. **Optional EI disk boot (M1-3)**: with an EI fitted, a mounted JV1/DMK
+   image and the EI boot ROM mapped, the ROM bootstrap reads the boot
+   sector through the WD1771 register window and hands control to it. The
+   FDC/image/boot-ROM path is implemented; **full TRSDOS 2.3 boot remains a
+   documented blocker**: neither a TRSDOS 2.3 system disk nor the EI boot
+   ROM is present in `roms/`, and the proprietary image is not shipped here.
+   Hardware-level acceptance is covered by `tests/test_model1_ei.py` with
+   synthetic images.
+
+## 6a. M1-3 Expansion Interface implementation
+
+- **Fit state**: `Model1(rom, ei=True)` or `bus.attach_expansion_interface()`
+  installs the FDC, optional UART and optional clock. `bus.mount_disk()`
+  auto-attaches the EI. The default remains a diskless Model I.
+- **FDC**: `model1/fdc.py` implements the WD1771 Type I–IV commands at
+  `0x37EC-0x37EF`: restore/seek/step, read/write sector, read address,
+  read/write track and force interrupt; INTRQ maps to latch bit 0x40. Drive
+  select at `0x37E0-3` follows xtrs (`TRSDISK_SELECT`, bit 3 shared with side
+  select), and the 1 MHz FDC clock is phase-accumulated from the 1.774080 MHz
+  CPU T-states in `Model1.step()`.
+- **Images**: `model1/disk.py` reads/writes JV1 and DMK. JV1 uses 10×256-byte
+  sectors with the xtrs physical interleave reported by Read Address;
+  DMK's `tracklen` includes its 128-byte IDAM table, FM bytes are stored
+  twice unless flag 0x40/0x80 is set, and ID/data CRCs are checked.
+- **UART/clock**: `model1/ei.py` implements the TR1602 register set at ports
+  `0xE8-0xEB` and MSM5832 BCD time/date registers at `0x37DC-0x37DF`, with
+  host-side RX/TX FIFOs and deterministic wall-clock injection for tests.
+- **Status**: hardware and synthetic-image acceptance passes; full TRSDOS
+  2.3 boot is blocked on the missing proprietary system disk and EI boot
+  ROM (see §6 item 3).
 
 ## 7. ROM images
 
@@ -164,7 +206,10 @@ this repo, for use with the owner's real hardware.
   pulse capture/injection + Level II CSAVE→CLOAD round trip + Level I
   250-baud law; remaining nicety: .cas/.wav container import-export, and
   Level I CLOAD round trip).
-- **M1-3**: Expansion Interface: FDC (WD1771, JV1/DMK images, TRSDOS 2.3
-  boot), RS-232, clock. [TBD]
+- **M1-3**: Expansion Interface: FDC (WD1771 Type I-IV, JV1/DMK images),
+  RS-232 and clock. ✔ COMPLETE at the hardware/register level 2026-11-28
+  (`tests/test_model1_ei.py`, all existing suites still pass). Full TRSDOS
+  2.3 boot validation is BLOCKED: no TRSDOS 2.3 system disk or EI boot ROM
+  is present in `roms/`, and no proprietary image is shipped here.
 - **M1-4**: video frame renderer (pixel-accurate 128×48 graphics), sound
   (cassette-aux), golden-log timing pass vs trs80gp. [TBD]

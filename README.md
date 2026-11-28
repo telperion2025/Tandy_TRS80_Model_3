@@ -70,9 +70,10 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   12 K Level II), VRAM 0x3C00-0x3FFF (1 K), keyboard rows 0x3800-0x3BFF
   (all rows OR-ed, not one-hot like the Model III; empty sockets read
   0xFF), interrupt latch 0x37E0-0x37E3 (memory-mapped, **active high**;
-  read returns status AND acks the timer bit; write = mask; M1_TIMER_BIT
-  0x80, M1_DISK_BIT 0x40), printer 0x37E8, cassette select 0x37E4, FDC
-  0x37EC-0x37EF stubbed 0xFF.
+  read returns status AND acks the timer bit; WRITE = drive/side select,
+  not a mask; M1_TIMER_BIT 0x80, M1_DISK_BIT 0x40), printer 0x37E8,
+  cassette select 0x37E4, FDC 0x37EC-0x37EF (floating 0xFF unless an EI
+  is fitted). The emulator-only interrupt mask is port 0xE0.
 - `model1/video.py` — the Model I video byte decode: 64-glyph character
   ROM indexed by bits 5-0 with bits 6-7 selecting two 64-glyph halves.
   Level II stores letters at 0x01-0x1A (bit 6 cleared); Level I stores
@@ -100,6 +101,29 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   ROMs** to READY on both, types `PRINT 9` and gets ` 9`, checks the
   Level II banner strings, keyboard OR-decode, and interrupt-latch
   semantics. All pass. `python3 -m tests.test_model1_boot`
+
+**Stage M1-3 (Expansion Interface): COMPLETE at the hardware/register level;
+full TRSDOS boot BLOCKED.**
+
+- `model1/fdc.py` — WD1771 Type I-IV commands at memory `0x37EC-0x37EF`:
+  restore/seek/step, read/write sector, read address, read/write track,
+  force interrupt; drive select at `0x37E0-3`, INTRQ → latch bit `0x40`,
+  and 1 MHz FDC timing driven from CPU T-states in `Model1.step()`.
+- `model1/disk.py` — synthetic JV1 and DMK images (read/write, interleave,
+  IDAM pointers, CRC checking). JV1/DMK loaders are format-aware; no
+  proprietary disk images are shipped.
+- `model1/ei.py` — TR1602-style RS-232 at ports `0xE8-0xEB` (TX/RX FIFOs,
+  baud/line control) and Tic-Toc-80/MSM5832 BCD clock at `0x37DC-0x37DF`.
+- `Model1(rom, ei=True)`, `bus.attach_expansion_interface()` and
+  `bus.mount_disk()` fit the EI. The default machine remains diskless, so
+  all M1-1/M1-2 behaviour is unchanged.
+- `tests/test_model1_ei.py` — diskless float checks, FDC seek/read/write/
+  interrupt checks, JV1/DMK images, Read Address interleave, UART loopback
+  and clock register checks. All pass; the full existing suite still passes.
+- **TRSDOS 2.3 boot**: not validated end to end. The repo has no TRSDOS 2.3
+  system disk and no EI boot ROM in `roms/`, and the proprietary image is
+  not redistributed here. The FDC/image path is exercised with synthetic
+  media instead; full boot remains a documented blocker.
 
 ROM sources and behavioural oracles are curated in
 `resources/trs80-model-1.md`; ROM hashes and provenance in
@@ -144,9 +168,10 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   niceties: .cas/.wav container import-export, Level I CLOAD round trip,
   BREAK-at-READY ROM behaviour end-to-end.
 
-Next: Stage 2 remainder — FDC (WD1793 at 1 MHz with the 1024 us watchdog),
-TRSDOS/LDOS disk boot, .cas/.wav tape containers, and ROM BASIC fully
-functional (variables/math/string functions) on both machines.
+Next: TRSDOS/LDOS disk boot validation once a lawful system disk and EI
+boot ROM are supplied; then Stage 2 remainder — .cas/.wav tape containers
+and ROM BASIC fully functional (variables/math/string functions) on both
+machines.
 
 ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
 `roms/model1_level2.rom.b64` are private to this repo; they are for use
