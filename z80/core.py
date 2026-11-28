@@ -12,7 +12,8 @@ Everything the real 4 MHz-class Z80 presents to the bus is here:
           loaded byte, PV = iff2, N cleared); LD I,A / LD R,A are ED 47 /
           ED 4F; that flag rule is unique to those two instructions;
         - BIT n,(HL) / BIT n,(IX+d): X/Y flags come from WZ (MEMPTR) bits
-          11/13, tracked through the standard undocumented WZ-update rules;
+          11/13. WZ tracking follows trs80gp 2.5.8 readback, including its
+          quirk of leaving WZ untouched for I/O and non-repeating block ops;
           register BIT forms use the operand byte's bits 3/5;
         - OUT (C),0 emits 0x00 to the port, not 0xFF (NMOS Z80 artefact that
           several Model III protection schemes probe);
@@ -1107,12 +1108,11 @@ class Z80:
                 c.pc = (c.pc - 2) & 0xFFFF
                 c.wz = (c.pc + 1) & 0xFFFF
                 c._last_ts_extra = 5
-            else:
-                c.wz = (c.wz + (1 if inc else -1)) & 0xFFFF
+            # trs80gp 2.5.8 leaves WZ untouched by non-repeating CPI/CPD;
+            # published MEMPTR tables differ, but BIT n,(HL) readback is
+            # the authority for this emulator.
         def _ini_like(c, inc, repeat):
-            bc_before = c.get_bc()
             c.b = (c.b - 1) & 0xFF
-            c.wz = (bc_before + (1 if inc else -1)) & 0xFFFF
             v = c.bus.port_in(c.get_bc())
             c.bus.write(c.get_hl(), v)
             # Undocumented flags of INI: N := bit 7 of input; S/Z/PV reflect
@@ -1139,7 +1139,7 @@ class Z80:
             v = c.bus.read(c.get_hl())
             c.b = (c.b - 1) & 0xFF
             c.bus.port_out(c.get_bc(), v)
-            c.wz = (c.get_bc() + (1 if inc else -1)) & 0xFFFF
+            # trs80gp leaves WZ untouched by all I/O, including INI/OUTI.
             v2 = (v + c.l) & 0xFF
             f = c.f & F_C
             # OUTI/OUTD use the same undocumented rule with the L register.

@@ -14,7 +14,8 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   `LD (IX+d),n` special case); DDCB/FDCB with the undocumented
   register-copy semantics; undocumented IXH/IXL/IYH/IYL halves, SLL, and
   `OUT (C),0`; IM0/1/2 and NMI, with a two-stage EI-delay model; X/Y flag
-  copying in the 8-bit ALU, rotates, and BIT; R sticky bit 7.
+  copying in the 8-bit ALU and rotates, plus WZ/MEMPTR-driven X/Y for
+  `BIT n,(HL)`/`BIT n,(IX+d)`; R sticky bit 7.
 - `tests/test_z80_core.py` — smoke suite (all pass) plus regression
   checks from the 2026-11-27 review and the Stage 4 `INI` boot-path fix.
 
@@ -318,9 +319,13 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
   import/export for both cassette dialects.
 
-Next: targeted external tests for the remaining approximations
-(`BIT (HL)` X/Y and flat Model III video wait states); the generic
-boot/`PRINT 9` trace does not exercise them. Floppy hardware is in
+A second targeted probe (`tools/bit_flags_probe.py`, 64 cases) settled
+`BIT n,(HL)` X/Y against trs80gp 2.5.8: register BIT uses the operand byte,
+memory BIT uses WZ/MEMPTR bits 13/11, and trs80gp leaves WZ untouched by
+non-repeating block ops and all I/O. `tests/test_z80_core.py` locks this down.
+
+Next: the remaining approximation is flat Model III video wait states; the
+generic boot/`PRINT 9` trace does not exercise it. Floppy hardware is in
 place, but real TRSDOS 1.3 / LDOS / NEWDOS /
 DOSPLUS boot validation (on both machines) still needs a lawful system disk
 image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter

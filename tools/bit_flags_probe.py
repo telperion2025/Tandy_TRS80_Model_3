@@ -13,9 +13,14 @@ What is being settled:
   * register BIT forms copy X/Y from the operand byte's bits 3/5;
   * BIT n,(HL) copies them from WZ (MEMPTR) high-byte bits 3/5 (WZ 11/13);
   * indexed BIT forms first set WZ = IX/IY + d;
-  * WZ update rules for loads, ADD HL, JP/CALL/JR/RET/RST and block ops.
-  trs80gp 2.5.8 leaves WZ untouched by IN/OUT; the local core mirrors that
-  observable behaviour even though real-silicon MEMPTR tables differ.
+  * WZ update rules for loads, ADD HL, JP/CALL/JR/RET/RST and repeating
+    block operations (WZ = instruction address + 1);
+  * trs80gp 2.5.8 leaves WZ untouched by non-repeating block ops and by
+    every IN/OUT form.  The local core mirrors that observable behaviour
+    even where published real-silicon MEMPTR tables differ.
+
+Keep all probe targets below $3000: trs80gp only maps the custom ROM in the
+low 12 KB, so higher addresses silently execute unrelated memory.
 """
 import argparse
 import os
@@ -72,7 +77,14 @@ def reference_result(binary, code, directory):
 
 
 HL_MEM = [0x21, 0x00, 0x90, 0x36, 0x5A]     # HL=$9000; (HL)=$5A
-SET_WZ = [0x3A, 0x00, 0x20]                 # LD A,($2000) -> WZ=$2001
+SET_WZ = [0x3A, 0x01, 0x28]                 # LD A,($2801) -> WZ=$2802
+MEM2 = HL_MEM + [0x23, 0x36, 0x5A, 0x21, 0x00, 0x90]
+RESTORE = [0x21, 0x00, 0x90, 0x36, 0x5A, 0x21, 0x00, 0x90]
+
+
+def set_wz(hi, lo):
+    """LD A,hi; LD BC,lo; LD (BC),A -> WZ = (hi<<8)|((lo+1)&0xFF)."""
+    return [0x3E, hi, 0x01, lo, 0x00, 0x02]
 
 
 def cases():
@@ -103,45 +115,54 @@ def cases():
     out.append(("SBC HL,BC",
                 program([0x21, 0x01, 0x20, 0x01, 0x01, 0x00,
                          0xED, 0x42, 0x36, 0x5A])))
-    # Jumps/calls/returns set WZ to the destination.
-    out.append(("JP $2040", program(HL_MEM + [0xC3, 0x40, 0x20],
-                                    target=0x2040)))
-    out.append(("CALL $2040", program(HL_MEM + [0xCD, 0x40, 0x20],
-                                      target=0x2040)))
-    jr_at = 0x2000
-    jr_head = bytearray(HL_MEM)
-    jr_head += bytes(jr_at - len(jr_head))
-    jr_head += bytearray([0x18, 0x40 - 2])   # PC after JR = $2002 -> $2040
-    out.append(("JR $2040", program(jr_head, target=0x2040)))
-    out.append(("RET $2040",
-                program([0x21, 0x40, 0x20, 0xE5] + HL_MEM + [0xC9],
-                        target=0x2040)))
-    out.append(("RST 08", program(HL_MEM + [0xCF], target=0x08)))
+    # Control transfers set WZ to the destination: preset WZ high=$28 first
+    # so a destination of $0040 (high=$00) is unmistakable.
+    preset = HL_MEM + SET_WZ
+    out.append(("JP $0040",
+                program(preset + [0xC3, 0x40, 0x00], target=0x40)))
+    out.append(("CALL $0040",
+                program(preset + [0xCD, 0x40, 0x00], target=0x40)))
+    jr_head = bytearray(preset)
+    jr_head += bytes(0x20 - len(jr_head))
+    jr_head += bytearray([0x18, 0x40 - 0x22])  # PC after JR = $0022 -> $0040
+    out.append(("JR $0040", program(jr_head, target=0x40)))
+    out.append(("RET $0040",
+                program([0x21, 0x40, 0x00, 0xE5] + preset + [0xC9],
+                        target=0x40)))
+    # RST runs first; the setup follows the 8-byte vector.
+    out.append(("RST 08",
+                program([0xCF] + [0x00] * 7 + preset, target=0x40)))
     # Indexed BIT sets WZ = IX+d before reading X/Y.
     out.append(("BIT 0,(IX+2)",
                 program(HL_MEM + [0xDD, 0x21, 0x00, 0x20,
                                   0xDD, 0x36, 0x02, 0x5A],
                         [0xDD, 0xCB, 0x02, 0x46])))
-    # Block operations follow the documented WZ rules.
-    mem2 = HL_MEM + [0x23, 0x36, 0x5A, 0x21, 0x00, 0x90]
-    out.append(("CPI", program(mem2 + SET_WZ + [0x01, 0x01, 0x00, 0xA1])))
-    out.append(("CPD", program(mem2 + SET_WZ +
-                               [0x21, 0x01, 0x90, 0x01, 0x01, 0x00, 0xA9])))
-    out.append(("LDI", program(mem2 + SET_WZ +
-                               [0x01, 0x01, 0x00, 0x11, 0x00, 0xA0, 0xA0])))
-    ldir_head = bytearray(mem2 + SET_WZ +
-                          [0x11, 0x00, 0xA0, 0x01, 0x02, 0x00])
-    ldir_head += bytes(0x30 - len(ldir_head))
-    ldir_head += bytearray([0xED, 0xB0])    # LDIR at $0030 -> WZ=$0031
-    out.append(("LDIR", program(ldir_head)))
-    # trs80gp leaves WZ unchanged for I/O; a preset WZ must survive.
+    # Non-repeating block ops leave WZ untouched in trs80gp.  The $2F/$2FFE
+    # preset makes a +/-1 change visible in X/Y, and BC=$2000 distinguishes
+    # "unchanged" from the published BC+1 rule.
+    for name, op in (("CPI", [0xED, 0xA1]), ("CPD", [0xED, 0xA9]),
+                     ("LDI", [0xED, 0xA0]), ("LDD", [0xED, 0xA8])):
+        out.append((f"{name} keeps WZ",
+                    program(MEM2 + set_wz(0x2F, 0xFE) +
+                            [0x01, 0x00, 0x20, 0x11, 0x00, 0xA0] +
+                            op + RESTORE)))
+    # Repeating block ops set WZ = instruction address + 1.
+    for name, op in (("LDIR", [0xED, 0xB0]), ("LDDR", [0xED, 0xB8]),
+                     ("CPIR", [0xED, 0xB1]), ("CPDR", [0xED, 0xB9])):
+        head = bytearray(MEM2 + SET_WZ +
+                         [0x11, 0x00, 0xA0, 0x01, 0x02, 0x00])
+        head += bytes(0x20 - len(head))
+        head += bytearray(op + RESTORE)
+        out.append((name, program(head, target=0x40)))
+    # trs80gp leaves WZ unchanged for all I/O, including block forms.
     for name, iop in (("IN A,(n)", [0xDB, 0x01]),
                       ("OUT (n),A", [0xD3, 0x01]),
                       ("IN A,(C)", [0xED, 0x78]),
-                      ("OUT (C),A", [0xED, 0x79])):
-        pre = [0x01, 0x00, 0x20, 0x3E, 0x28] if "(C)" in name else [0x3E, 0x28]
-        out.append((f"{name} keeps WZ",
-                    program(HL_MEM + SET_WZ + pre + iop)))
+                      ("OUT (C),A", [0xED, 0x79]),
+                      ("INI", [0xED, 0xA2]), ("IND", [0xED, 0xAA]),
+                      ("OUTI", [0xED, 0xA3]), ("OUTD", [0xED, 0xAB])):
+        pre = MEM2 + SET_WZ + [0x01, 0x00, 0x20, 0x3E, 0x5A]
+        out.append((f"{name} keeps WZ", program(pre + iop + RESTORE)))
     return out
 
 

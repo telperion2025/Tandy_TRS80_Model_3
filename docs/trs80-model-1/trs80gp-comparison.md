@@ -74,14 +74,29 @@ that per iteration. The probe also confirmed the `ED 47/4F/57/5F` mapping
 (`LD I,A` / `LD R,A` / `LD A,I` / `LD A,R`), which was wrong in the core.
 `tests/test_z80_core.py` locks both behaviours down.
 
+## BIT X/Y probe
+
+`tools/bit_flags_probe.py` runs 64 tiny ROM programs through trs80gp and the
+local core: each sets WZ with a known instruction, executes BIT, pushes AF,
+pops BC, and exits with F in BC via the port 0x47 hook. All 64 cases match:
+
+- register BIT (`BIT n,r`) copies X/Y from the operand byte's bits 5/3;
+- `BIT n,(HL)` copies them from **WZ/MEMPTR bits 13/11**, not the tested byte
+  — `LD A,(nn)`, `LD (nn),A`, `LD A,(BC)`, `LD (BC),A`, `ADD/ADC/SBC HL` all
+  update WZ as expected;
+- `BIT n,(IX+d)`/`BIT n,(IY+d)` set WZ to the effective address first;
+- conditional/unconditional `JP`, `CALL`, `JR`, `RET`, `RST` and repeating
+  `LDI`/`CPI` variants set WZ to the destination (`PC+1` for repeats);
+- trs80gp leaves WZ **unchanged** for non-repeating `LDI`/`CPI` families and
+  for every IN/OUT form. Published real-silicon MEMPTR tables differ here,
+  but BIT readback is the authority for this emulator.
+
 ## What remains open
 
 The bus trace validates instruction timing for the real Level II ROM boot and
 the `PRINT 9` path: there is no cycle drift against trs80gp in that path.
 
-No `BIT` instruction appears in either probe, so `BIT n,(HL)` X/Y flags are
-still unverified against an external oracle. Model III video wait states are
-untouched by these Model I traces and remain a flat `+6` T penalty. The
-R-readback probe also does not exercise HALT dwell or interrupt acceptance,
-so those two special increment paths are unchanged rather than newly
-certified.
+Model III video wait states are untouched by these Model I traces and remain
+a flat `+6` T penalty. The R-readback probe does not exercise HALT dwell or
+interrupt acceptance, so those two special increment paths are unchanged
+rather than newly certified.

@@ -119,6 +119,56 @@ check("SET 0,A", c.a, 0x01)
 c = Z80(); run_codes(c, [0x3E, 0x01, 0xCB, 0x87])              # RES 0,A
 check("RES 0,A", c.a, 0x00)
 
+
+# BIT n,(HL) X/Y come from WZ (MEMPTR) bits 13/11, not from the tested byte.
+# These cases mirror tools/bit_flags_probe.py, whose 64-case trs80gp 2.5.8
+# comparison matches the core exactly.
+def bit_flags(head, bitop=(0xCB, 0x46), target=None):
+    cpu = Z80()
+    code = bytearray(head)
+    if target is not None:
+        code += bytes(target - len(code))
+    code += bytearray([0x37]) + bytearray(bitop) + bytearray([0x76])
+    for i, value in enumerate(code):
+        cpu.bus.write(i, value)
+    cpu.pc = 0
+    cpu.sp = 0xF000
+    for _ in range(100000):
+        cpu.step()
+        if cpu.halted:
+            return cpu.f
+    raise AssertionError("bit_flags did not halt")
+
+
+HL_MEM = [0x21, 0x00, 0x90, 0x36, 0x5A]   # (HL)=$5A, bit 3 and bit 5 set
+check("BIT A X/Y from operand",
+      bit_flags([0x3E, 0x28], [0xCB, 0x5F]), 0x39)              # BIT 3,A
+check("BIT (HL) X/Y from WZ=$0001",
+      bit_flags(HL_MEM + [0x3A, 0x00, 0x00]), 0x55)
+check("BIT (HL) X/Y from WZ=$2801",
+      bit_flags(HL_MEM + [0x3A, 0x00, 0x28]), 0x7D)
+check("BIT (IX+2) sets WZ=IX+d",
+      bit_flags(HL_MEM + [0xDD, 0x21, 0x00, 0x20,
+                         0xDD, 0x36, 0x02, 0x5A],
+                [0xDD, 0xCB, 0x02, 0x46]), 0x75)
+check("LD (BC),A sets WZ from A",
+      bit_flags(HL_MEM + [0x3E, 0x28, 0x01, 0x00, 0x20, 0x02]), 0x7D)
+check("JP sets WZ to destination",
+      bit_flags(HL_MEM + [0x3A, 0x00, 0x28, 0xC3, 0x40, 0x00],
+                target=0x40), 0x55)
+check("CPI keeps WZ",
+      bit_flags(HL_MEM + [0x23, 0x36, 0x5A, 0x21, 0x00, 0x90,
+                         0x3E, 0x2F, 0x01, 0xFE, 0x00, 0x02,
+                         0x01, 0x00, 0x20, 0xED, 0xA1,
+                         0x21, 0x00, 0x90]), 0x7D)
+check("IN A,(n) keeps WZ",
+      bit_flags(HL_MEM + [0x3A, 0x01, 0x28, 0xDB, 0x01]), 0x7D)
+check("LDIR sets WZ=PC+1",
+      bit_flags(HL_MEM + [0x23, 0x36, 0x5A, 0x23, 0x36, 0x5A,
+                         0x21, 0x00, 0x90, 0x3A, 0x00, 0x28,
+                         0x11, 0x00, 0xA0, 0x01, 0x02, 0x00,
+                         0xED, 0xB0, 0x21, 0x00, 0x90]), 0x55)
+
 # ---------------------------------------------------------------------------
 # 16-bit, stack, jumps
 # ---------------------------------------------------------------------------

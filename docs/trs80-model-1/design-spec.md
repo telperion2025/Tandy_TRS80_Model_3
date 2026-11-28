@@ -242,7 +242,10 @@ this repo, for use with the owner's real hardware.
   `tools/compare_trs80gp_trace.py`. A targeted R-readback probe
   (`tools/r_register_probe.py`) settled R as +1 per opcode-byte fetch (+2
   for prefixes and block repeats) and corrected the ED 47/4F/57/5F mapping;
-  `BIT n,(HL)` X/Y remains the one unexercised CPU quirk (INI/IND settled).
+  A follow-up BIT probe (`tools/bit_flags_probe.py`, 64 exact trs80gp cases)
+  settled X/Y: register BIT reads the operand byte, memory BIT reads
+  WZ/MEMPTR bits 13/11, and trs80gp leaves WZ unchanged for non-repeating
+  block ops and every IN/OUT form.
 - **Stage 5**: polish. ✔ COMPLETE 2026-11-28 for `.cas`/`.wav` containers,
   MODSEL 32-column rendering, explicit versioned save states and host-key
   coverage (lowercase + shifted punctuation) on both models.
