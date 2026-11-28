@@ -17,7 +17,10 @@ Source collection for the from-scratch TRS-80 Model III emulator. Companions to 
 
 ## Disk and tape formats
 
-- **JV1/JV3/DMK disk image formats** — spec pages live on trs-80.com (image-format documentation) and in the trs80gp/MAME docs; to be pinned here once the exact format pages are chosen [TBD].
+- **trs-80.com DSK/DMK disk-image utilities page (Ira Goldklang's TRS-80 Revived Site)** — the entry point for disk-image tooling and format documentation, curated 2026-11-28: ([trs-80.com](https://www.trs-80.com/main-emulation-disk-utilities.htm)). Covers import/export of files to/from images, format converters, hex/ASCII viewers, error checkers, and PDRIVE determination for NEWDOS/80.
+- **Format identification law (from the same page)**: `.DSK` is a GENERIC extension that may contain JV1, JV3, or DMK data — our disk-image loader must fingerprint the file rather than trust the extension. Preservation levels: JV1 = plain sector data (Model I, nothing for copy protection); JV3 = sector data + sector-ID info incl. mixed FM/MFM within a track (still not copy-protection-safe); DMK = the only one of the three with enough low-level detail (inter-sector info) for copy-protected disks. This directly governs the Stage-3 FDC design and the TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 acceptance targets.
+- **TRS-80 Tool** (highlighted on that page) — the cross-check oracle for our own image parsers: `info`/`info --json` identifies image format + DOS (TRSDOS 1.x–2.8, LDOS 5.x, LS-DOS 6.3, NEWDOS/80, DOSPLUS, VTOS, CP/M variants, Xenix tar, UCSD Pascal), `dir`/`extract` with damaged-sector recovery, `sectors --bad --contents` damage maps, DMK-to-WAV cassette conversion, BASIC tokenise/detokenise, and CMD/SYS disassembly. Also useful for sourcing and validating boot images.
+- **JV1/JV3/DMK binary format specs** — exact format-definition pages still to be pinned here [TBD]; the utilities page above is the gateway, xtrs and trs80gp docs also carry the definitions.
 - **Model III software library** (DOS images, games, utilities): ([CP/M Archives Model III index](http://cpmarchives.classiccmp.org/trs80/Software/Model%20III/))
 
 ## Reference emulators (behaviour oracles only; we write our own)
