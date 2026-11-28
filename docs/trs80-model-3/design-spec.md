@@ -4,7 +4,9 @@
 
 Build a from-scratch emulator of the Tandy Radio Shack **TRS-80 Model III** (1980), targeting **macOS and Linux**, that boots the real 14K Model III ROM into Level II BASIC, loads cassette and floppy software, and passes stock TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80.
 
-Out of scope for v1: Model 4 mode (80-column / CP/M), sound card extras, gate-level accuracy. The machine to emulate is the base Model III: Z80, 16–48K RAM, cassette, optional internal floppy.
+Out of scope for v1: sound card extras, gate-level accuracy. The machine to emulate is the base Model III: Z80, 16–48K RAM, cassette, optional internal floppy.
+
+**Family extension (2026-11-29):** the repo now also designs the **TRS-80 Model II** (port-I/O business machine, WD1791, 8" floppies, BIOS-on-disk) and the **TRS-80 Model IV / 4/4P/4D** (Model III superset: 4 MHz, 80×24, banked 128K, WD1770/1773, TRSDOS 6 and CP/M 3). Their specifications live at `docs/trs80-model-2/design-spec.md` and `docs/trs80-model-4/design-spec.md`; the Model 4 reuses the Model III layers directly, the Model II reuses only the CPU core and host tooling. Stages M2/M4 are sequenced after the Model I/III open items.
 
 Confidence marks, as per your emulator house style: **[C]** confirmed against sources, **[S]** stated in sources but re-verify against the manual during implementation, **[TBD]** open blocker.
 
