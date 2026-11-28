@@ -239,8 +239,10 @@ this repo, for use with the owner's real hardware.
   External trs80gp 2.5.8 bus traces were captured and compared: 227,651
   consecutive boot/READY instructions match cycle-for-cycle, as do all eight
   keyboard-character blocks of `PRINT 9`. See `trs80gp-comparison.md` and
-  `tools/compare_trs80gp_trace.py`. The trace has no `LD A,R` or `BIT`, so
-  the documented R/BIT approximations remain unexercised (INI/IND settled).
+  `tools/compare_trs80gp_trace.py`. A targeted R-readback probe
+  (`tools/r_register_probe.py`) settled R as +1 per opcode-byte fetch (+2
+  for prefixes and block repeats) and corrected the ED 47/4F/57/5F mapping;
+  `BIT n,(HL)` X/Y remains the one unexercised CPU quirk (INI/IND settled).
 - **Stage 5**: polish. ✔ COMPLETE 2026-11-28 for `.cas`/`.wav` containers,
   MODSEL 32-column rendering, explicit versioned save states and host-key
   coverage (lowercase + shifted punctuation) on both models.

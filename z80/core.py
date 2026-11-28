@@ -8,9 +8,9 @@ Everything the real 4 MHz-class Z80 presents to the bus is here:
         - X/Y flag bits (F bits 3 and 5) tracked by every flag-writing op;
         - SLL (the "missing" shift), usable in all CB slots;
         - IXH/IXL/IYH/IYL accessed directly (opcodes 0xDD/0xFD + H/L forms);
-        - LD A,I and LD A,R flag rules (S, Z, Y from I/R value, X from the
-          *pending interrupt state*, PV = iff2, N cleared); same for ADC?
-          - no: that rule is unique to those two instructions;
+        - LD A,I / LD A,R (ED 57 / ED 5F) flag rules (S, Z, Y, X from the
+          loaded byte, PV = iff2, N cleared); LD I,A / LD R,A are ED 47 /
+          ED 4F; that flag rule is unique to those two instructions;
         - BIT n,(HL): X/Y flags come from the byte *before* increment for
           BIT 6/BIT 7, from the internal result register otherwise;
         - OUT (C),0 emits 0x00 to the port, not 0xFF (NMOS Z80 artefact that
@@ -990,17 +990,12 @@ class Z80:
             ed[opc] = (lambda c: setattr(c, "im", 1), 8)
         for opc in (0x5E, 0x7E):
             ed[opc] = (lambda c: setattr(c, "im", 2), 8)
-        # LD A,I (Z,S,Y from I; X = *iff2*... actually X from the high byte
-        # of.. per Undocumented Z80: Y from I; X reflects "the state of the
-        #IFF2 flip-flop"?? No: X is bit 3 *of the internal F register copy*
-        # which reads as the IFF2 state only for LD A,I/R -- we follow the
-        # common formulation: X/Y from the loaded byte, PV=iff2, both
-        # documented in every reference).
-        ed[0x47] = (lambda c: c._ld_a_ir(c.i), 9)
-        # LD R,A (does not affect flags)
-        ed[0x4F] = (lambda c: setattr(c, "r", c.a), 9)
-        ed[0x57] = (lambda c: c._ld_a_ir(c.r), 9)   # LD A,R
-        ed[0x5F] = (lambda c: setattr(c, "i", c.a), 9)  # LD I,A
+        # ED 47/4F/57/5F are LD I,A / LD R,A / LD A,I / LD A,R respectively
+        # (settled against trs80gp 2.5.8: ED 5F reads R, ED 47 writes I).
+        ed[0x47] = (lambda c: setattr(c, "i", c.a), 9)      # LD I,A
+        ed[0x4F] = (lambda c: setattr(c, "r", c.a), 9)      # LD R,A
+        ed[0x57] = (lambda c: c._ld_a_ir(c.i), 9)           # LD A,I
+        ed[0x5F] = (lambda c: c._ld_a_ir(c.r), 9)           # LD A,R
         # IN r,(C) / OUT (C),r / OUT (C),0
         for r in range(8):
             def _inr(c, r=r):
@@ -1146,11 +1141,13 @@ class Z80:
         self.f = f
 
     # ---- r register: 7-bit counter, bit 7 read back as written by LD R,A.
-    # We keep bit 7 sticky (as on real NMOS silicon) and increment the low
-    # 7 bits once per M-cycle -- approximated here as +2 per instruction
-    # (fetch + refresh), +2 per prefix.  Stage 1 will drive it per-M-cycle
-    # from the bus engine if R-exact software ever needs it.
-    def _bump_r(self, m: int = 2) -> None:
+    # Bit 7 is sticky (as on real NMOS silicon).  The low 7 bits increment
+    # once per opcode-byte fetch, i.e. +1 for a plain instruction and +2
+    # for DD/FD/CB/ED-prefixed instructions (prefix byte + opcode byte).
+    # Settled with trs80gp 2.5.8 R-readback probes; block repeats re-fetch
+    # their two opcode bytes per iteration and are extended in their
+    # handlers below.
+    def _bump_r(self, m: int = 1) -> None:
         self.r = (self.r & 0x80) | ((self.r + m) & 0x7F)
 
     def step(self) -> int:
@@ -1204,18 +1201,18 @@ class Z80:
         table = self._t_base
         ts_extra_prefix = 0
         opcode = self._fetch8()
-        self._bump_r(2)   # one M-cycle for fetch + one for the refresh
+        self._bump_r()   # one increment per opcode-byte (M1) fetch
         # Prefix handling: DD/FD/CB chain; DD/FD immediately before CB makes
         # an indexed CB.  Multiple DD/FD: the LAST one wins (real chips).
+        # Each prefix byte and the final opcode byte are separate M1 fetches,
+        # so both bump R; displacement/immediate bytes do not.
         while opcode in (0xDD, 0xFD, 0xCB, 0xED):
             if opcode == 0xDD:
                 self._pfx = 0xDD
                 ts_extra_prefix = 4
-                self._bump_r()
             elif opcode == 0xFD:
                 self._pfx = 0xFD
                 ts_extra_prefix = 4
-                self._bump_r()
             elif opcode == 0xCB:
                 if self._pfx:
                     # DD CB d op / FD CB d op: indexed bit/rot block.
@@ -1223,16 +1220,18 @@ class Z80:
                     self._ei_commit()
                     return t
                 table = self._t_cb
-                opcode = self._fetch8()      # the CB sub-opcode
+                opcode = self._fetch8()      # the CB sub-opcode (second M1)
+                self._bump_r()
                 break
             else:  # ED: cancels any DD/FD pending on real silicon
                 self._pfx = 0
                 ts_extra_prefix = 0
                 table = self._t_ed
-                opcode = self._fetch8()      # the ED sub-opcode
+                opcode = self._fetch8()      # the ED sub-opcode (second M1)
+                self._bump_r()
                 break
-            opcode = self._fetch8()
-            self._bump_r(1)
+            opcode = self._fetch8()          # next prefix/opcode (second M1)
+            self._bump_r()
 
         fn, ts = table[opcode]
         if self._disp_used and opcode == 0x36:
@@ -1284,7 +1283,8 @@ class Z80:
         base = self.ix if self._pfx == 0xDD else self.iy
         addr = (base + disp) & 0xFFFF
         v = self.bus.read(addr)
-        self._bump_r(1)
+        # R was already bumped for the DD/FD prefix and the CB opcode fetch;
+        # displacement and operand bytes are not M1 cycles.
         ROT = (self._rlc, self._rrc, self._rl, self._rr,
                self._sla, self._sra, self._sll, self._srl)
         if grp == 0:

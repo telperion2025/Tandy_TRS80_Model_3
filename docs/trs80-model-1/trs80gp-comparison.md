@@ -46,18 +46,42 @@ python3 -m tools.compare_trs80gp_trace BOOT_TRACE INPUT_TRACE
 - The local golden milestones are unchanged: `ready` T=1,433,764, `print9`
   T=2,587,046, `print9_ready` T=2,635,230 (Level II).
 
-## What this does and does not settle
+## Targeted R-register probe
 
-The trace validates instruction timing for the real Level II ROM boot and the
-`PRINT 9` path: there is no cycle drift against trs80gp in that path.
+The bus trace contains no `LD A,R`, so the old `+2 per instruction` R
+approximation was checked separately with `tools/r_register_probe.py`:
 
-It does **not** exercise the two documented CPU approximations:
+```sh
+python3 -m tools.r_register_probe /path/to/trs80gp
+```
 
-- `LD A,R` never appears in this trace, so the `+2` R-register increment is
-  not observable here.
-- no `BIT` instruction appears, so `BIT n,(HL)` X/Y flags are not observable
-  here either.
+A 12 KB test ROM writes 0 to R (`LD R,A`), runs a sequence, reads R back
+(`LD A,R`), and exits with the value in BC through trs80gp's port `0x47`
+batch hook. The same bytes run through this repository's core, so every
+case has an exact reference.
 
-Model III video wait states are likewise untouched by this Model I trace and
-remain a flat `+6` T penalty. Those three items still need targeted tests;
-this comparison does not justify changing them.
+Results (including the two opcode-byte fetches of the `ED 5F` readback):
+
+- plain instructions: **+1 per instruction**;
+- `DD`/`FD`/`CB`/`ED` prefixes and `DDCB`/`FDCB`: **+2**
+  (prefix byte + opcode byte);
+- `LDIR` and friends: **+2 per iteration** (the two opcode bytes are
+  re-fetched each time).
+
+That disproved the `+2 per instruction` approximation. `z80/core.py` now
+bumps R once per opcode-byte (M1) fetch, and block-repeat handlers extend
+that per iteration. The probe also confirmed the `ED 47/4F/57/5F` mapping
+(`LD I,A` / `LD R,A` / `LD A,I` / `LD A,R`), which was wrong in the core.
+`tests/test_z80_core.py` locks both behaviours down.
+
+## What remains open
+
+The bus trace validates instruction timing for the real Level II ROM boot and
+the `PRINT 9` path: there is no cycle drift against trs80gp in that path.
+
+No `BIT` instruction appears in either probe, so `BIT n,(HL)` X/Y flags are
+still unverified against an external oracle. Model III video wait states are
+untouched by these Model I traces and remain a flat `+6` T penalty. The
+R-readback probe also does not exercise HALT dwell or interrupt acceptance,
+so those two special increment paths are unchanged rather than newly
+certified.

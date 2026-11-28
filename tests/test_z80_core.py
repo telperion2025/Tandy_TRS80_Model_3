@@ -373,10 +373,45 @@ check("NMI saved iff2", c.iff2, True)
 c.step(); c.step()                                              # RETN
 check("RETN restores iff1", c.iff1, True)
 
-# R register advances
-c = Z80(); load(c, 0x8000, [0x00, 0x00, 0x00])
-c.step(); c.step(); c.step()
-check("R advances", c.r & 0x7F, 6)                              # ~+2 per inst
+# ED 47/4F/57/5F opcode mapping (settled with trs80gp 2.5.8)
+c = Z80(); load(c, 0x8000, [0x3E, 0x5A, 0xED, 0x47])
+c.step(); c.step()
+check("LD I,A opcode", c.i, 0x5A)
+c = Z80(); load(c, 0x8000, [0x3E, 0x5A, 0xED, 0x4F])
+c.step(); c.step()
+check("LD R,A opcode", c.r, 0x5A)
+c = Z80(); c.i = 0xA5; load(c, 0x8000, [0xED, 0x57])
+c.step()
+check("LD A,I opcode", c.a, 0xA5)
+c = Z80(); c.r = 0x33; load(c, 0x8000, [0xED, 0x5F])
+c.step()
+check("LD A,R opcode", c.a, 0x35)                               # +2 for ED fetch
+
+
+# R increments once per opcode-byte (M1) fetch.  The ED 5F readback itself
+# contributes +2, hence the +2 in every expected value below.
+def r_readback(codes, setup=()):
+    cpu = Z80()
+    prog = list(setup) + [0x3E, 0x00, 0xED, 0x4F] + list(codes) + \
+           [0xED, 0x5F, 0x76]
+    load(cpu, 0x8000, prog)
+    for _ in range(100000):
+        cpu.step()
+        if cpu.halted:
+            return cpu.a
+    raise AssertionError("r_readback did not halt")
+
+
+check("R plain NOPs", r_readback([0x00] * 3), 5)
+check("R DD prefix", r_readback([0xDD, 0x00] * 3), 8)
+check("R FD prefix", r_readback([0xFD, 0x00] * 3), 8)
+check("R CB prefix", r_readback([0xCB, 0x00] * 3), 8)
+check("R ED prefix", r_readback([0xED, 0x00] * 3), 8)
+check("R DDCB prefix", r_readback([0xDD, 0xCB, 0x00, 0x00] * 3), 8)
+check("R LDIR repeats",
+      r_readback([0xED, 0xB0],
+                 [0x01, 0x03, 0x00, 0x21, 0x00, 0x90, 0x11, 0x00, 0xA0]),
+      8)
 
 print()
 if FAILURES:

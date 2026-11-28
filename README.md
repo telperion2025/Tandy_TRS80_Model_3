@@ -204,7 +204,8 @@ golden timing externally cross-checked against trs80gp 2.5.8.**
   `--verify` reproduces the golden bit-for-bit. External trs80gp 2.5.8 bus
   traces match the boot/READY and `PRINT 9` instruction streams cycle-for-
   cycle; see `docs/trs80-model-1/trs80gp-comparison.md` and
-  `tools/compare_trs80gp_trace.py`.
+  `tools/compare_trs80gp_trace.py`. A targeted `tools/r_register_probe.py`
+  also settled R-register increments against trs80gp 2.5.8.
 - `tests/test_model1_polish.py` — CG gate/glyph checks, semigraphics and
   physical raster checks (including the 3×4-dot squot), DAC law/PCM timing
   and motor-on switch checks, and the golden-log verification. All pass.
@@ -295,12 +296,16 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 - ZEXDOC/ZEXALL: harness ready and validated in chunks (`<adc,sbc>` group
   passes OK so far); a full pass takes hours in pure Python — use the
   checkpoints.
-- Documented approximations still open: R +2/instruction and `BIT (HL)` Y/X
-  from the tested byte. The INI/IND and OUTI/OUTD undocumented flags are now
-  settled (N = bit 7 of the I/O byte, PV = parity of the low-three-bit sum
-  XOR B). The trs80gp 2.5.8 comparison matched every instruction in the boot
-  and `PRINT 9` paths, but that trace executes no `LD A,R` and no `BIT`, so
-  neither approximation is exercised by it.
+- R-register timing is settled: targeted trs80gp 2.5.8 readback probes show
+  +1 per opcode-byte fetch, +2 for DD/FD/CB/ED-prefixed instructions and
+  LDIR iterations. `tools/r_register_probe.py` reproduces the check, and
+  `tests/test_z80_core.py` locks it down. The old +2/instruction model and
+  the swapped ED 47/4F/57/5F opcode mapping are gone.
+- Still open: `BIT (HL)` Y/X from the tested byte. The INI/IND and
+  OUTI/OUTD undocumented flags are settled (N = bit 7 of the I/O byte,
+  PV = parity of the low-three-bit sum XOR B). The boot/`PRINT 9` bus trace
+  matched trs80gp cycle-for-cycle but executes no `BIT`, so that quirk still
+  needs a targeted test.
 - Video wait states remain a flat +6 T penalty on the Model III; exact
   M-cycle alignment is still deferred (Model I has no video wait states).
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path)
@@ -313,9 +318,9 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
   import/export for both cassette dialects.
 
-Next: targeted external tests for the remaining timing approximations
-(R +2/instruction, `BIT (HL)` X/Y, flat Model III video wait states); the
-generic boot/`PRINT 9` trace does not exercise them. Floppy hardware is in
+Next: targeted external tests for the remaining approximations
+(`BIT (HL)` X/Y and flat Model III video wait states); the generic
+boot/`PRINT 9` trace does not exercise them. Floppy hardware is in
 place, but real TRSDOS 1.3 / LDOS / NEWDOS /
 DOSPLUS boot validation (on both machines) still needs a lawful system disk
 image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter
