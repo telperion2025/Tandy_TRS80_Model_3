@@ -16,8 +16,8 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from model1 import Model1                                  # noqa: E402
 from model1.bus import Model1Bus                           # noqa: E402
-from model1.disk import (JV1_INTERLEAVE, crc16, make_dmk,   # noqa: E402
-                         make_jv1)
+from model1.disk import (DMKImage, JV1_INTERLEAVE, crc16,    # noqa: E402
+                         make_dmk, make_jv1)
 from model1.ei import TicToc80Clock                        # noqa: E402
 
 ROM = bytes(0x3000)
@@ -194,6 +194,15 @@ def test_dmk_image():
     check("DMK Read Address CRC",
           crc16([0xFE] + fields, seed=0xFFFF) == 0, bytes(fields).hex())
     bus.fdc.tick(64)
+
+    # A bytearray slice used to be edited instead of the backing track
+    # block, so a DMK sector write vanished on serialisation.
+    rewrite = bytes((i ^ 0xA5) for i in range(256))
+    img.write_sector(sec, rewrite, 0xFB)
+    again = DMKImage(img.to_bytes())
+    check("DMK sector write survives to_bytes",
+          again.find(1, 2) is not None and
+          bytes(again.find(1, 2).data) == rewrite)
 
 
 def test_uart():

@@ -247,3 +247,10 @@ emulator run; [S] = strong inference from the WD1793 data sheet/format docs.
     `N = bit 7` of the transferred byte and `PV = parity((sum & 7) ^ B)`,
     with S/Z/Y/X from decremented B. This replaces the earlier always-N
     approximation and keeps the real-ROM boot path intact.
+
+20. **Two committed bootable containers** [C]. `disks/minidos-jv3.dsk` and
+    `disks/minidos-dmk.dsk` carry the same clean boot sector in double
+    density; the DMK IDAM pointers set bit 15 for MFM. Both boot through the
+    real ROM. DMK `format_track()`/`write_sector()` now write through a
+    memoryview so the bytes survive `to_bytes()` (bytearray slices were
+    copies, so earlier generated DMK files reloaded with zero sectors).

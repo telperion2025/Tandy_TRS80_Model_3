@@ -245,6 +245,36 @@ def test_fdc_without_media_and_lost_data():
           hex(bus.fdc.status()))
 
 
+def test_committed_synthetic_boot_disks():
+    print("committed synthetic boot disks:")
+    disk_dir = os.path.join(os.path.dirname(__file__), '..', 'disks')
+    for name, klass in (('minidos-jv3.dsk', JV3Image),
+                        ('minidos-dmk.dsk', DMKImage)):
+        path = os.path.join(disk_dir, name)
+        check(f"{name} present", os.path.exists(path), path)
+        image = load_image(path)
+        check(f"{name} fingerprinted as {klass.__name__}",
+              type(image) is klass, type(image).__name__)
+        boot = image.find(0, 1, density=1)
+        check(f"{name} carries the clean boot sector",
+              boot is not None and bytes(boot.data) == BOOT_SECTOR,
+              "no boot sector" if boot is None else bytes(boot.data)[:8].hex())
+
+        m = Model3(ROM, fdc=True)
+        m.bus.fdc.index_period = 10_000
+        m.bus.fdc.index_width = 500
+        m.bus.mount_disk(0, image)
+        m.run_frames(8)
+        screen = m.video.screen_text()
+        check(f"{name} boots to MINIDOS",
+              'MINIDOS' in screen and 'SYNTHETIC DISK' in screen,
+              repr(screen))
+        m.type_line('DIR', settle_frames=1)
+        m.run_frames(4)
+        check(f"{name} answers DIR", 'DIR: SYNTH' in m.video.screen_text(),
+              repr(m.video.screen_text()))
+
+
 def test_real_rom_synthetic_dos_boot():
     print("real ROM -> synthetic DOS boot:")
     m = Model3(ROM, fdc=True)
@@ -275,6 +305,7 @@ def main():
                  test_jv3_writeback, test_wd1793_registers_and_nmi,
                  test_wd1793_step_write_track_and_nmi,
                  test_fdc_without_media_and_lost_data,
+                 test_committed_synthetic_boot_disks,
                  test_real_rom_synthetic_dos_boot):
         test()
     if FAILURES:

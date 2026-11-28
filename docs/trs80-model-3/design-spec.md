@@ -148,6 +148,10 @@ WD1793 and a synthetic double-density JV3 disk built by `machine/minidos.py`:
 - image fingerprinting: JV1, JV3 and DMK are all named `.DSK` but are
   identified from their bytes, and JV3 write-back preserves data and the
   deleted DAM flag;
+- committed clean-room media: `disks/minidos-jv3.dsk` and
+  `disks/minidos-dmk.dsk` are rebuilt by `tools/make_synthetic_disks.py`,
+  fingerprinted from their bytes, and each boots through the real ROM to
+  `MINIDOS` and answers `DIR` (DMK tracks use MFM pointer bit 15);
 - register level: drive select/density at `0xF4`, restore and Step/Step In/
   Step Out with the track-update flag, INDEX/TRACK ZERO status, sector read
   into DRQ bytes, INTRQ after the last byte, active-low `0xE4` read, and a

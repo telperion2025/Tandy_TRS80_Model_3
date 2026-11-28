@@ -300,7 +300,7 @@ class DMKImage(FloppyImage):
     def _step(self, density: int = 0) -> int:
         return 1 if (self.sden or self.ignden or density) else 2
 
-    def _put(self, raw: bytearray, offset: int, value: int, step: int) -> None:
+    def _put(self, raw, offset: int, value: int, step: int) -> None:
         if offset < len(raw):
             raw[offset] = value & 0xFF
             if step == 2 and offset + 1 < len(raw):
@@ -320,7 +320,9 @@ class DMKImage(FloppyImage):
             return False
         if sec.dmk_track < 0 or sec.dmk_data_offset < 0:
             return True
-        raw = self._blocks[sec.dmk_track][DMK_TRACK_HEADER_SIZE:]
+        # A bytearray slice is a COPY; use a memoryview so writes reach the
+        # stored track block and survive to_bytes()/persist().
+        raw = memoryview(self._blocks[sec.dmk_track])[DMK_TRACK_HEADER_SIZE:]
         for i, byte in enumerate(sec.data):
             self._put(raw, sec.dmk_data_offset + i * sec.dmk_step,
                       byte, sec.dmk_step)
@@ -334,8 +336,11 @@ class DMKImage(FloppyImage):
         if not (0 <= idx < len(self._blocks)):
             return
         block = bytearray(self.track_len)
-        header = block[:DMK_TRACK_HEADER_SIZE]
-        raw = block[DMK_TRACK_HEADER_SIZE:]
+        # Slices of a bytearray copy their bytes; memoryview keeps writes in
+        # the block that is installed below.
+        view = memoryview(block)
+        header = view[:DMK_TRACK_HEADER_SIZE]
+        raw = view[DMK_TRACK_HEADER_SIZE:]
         cursor = 16                     # gap between the index and first IDAM
         kept = []
         for slot, sec in enumerate(sectors[:DMK_TRACK_HEADER_SIZE // 2]):
@@ -420,10 +425,13 @@ def make_jv1(sectors: dict | None = None, tracks: int = 40) -> JV1Image:
 
 
 def make_dmk(sectors: dict | None = None, tracks: int = 40,
-             sides: int = 1, track_len: int = 0x1900) -> DMKImage:
+             sides: int = 1, track_len: int = 0x1900,
+             density: int = 0) -> DMKImage:
     """Build a synthetic DMK image; ``sectors`` maps (track, side, sector)
     to bytes.  FM images store every logical byte twice, as real DMK files
-    do when header flag 0x40 (single-density size) is clear."""
+    do when header flag 0x40 (single-density size) is clear.  Pass
+    ``density=1`` for MFM tracks (IDAM pointers get bit 15 set).  [C]
+    """
     flags = 0x10 if sides == 1 else 0x00
     header = bytes([0, tracks, track_len & 0xFF, track_len >> 8, flags]) + \
         bytes(DMK_HEADER_SIZE - 5)
@@ -432,7 +440,7 @@ def make_dmk(sectors: dict | None = None, tracks: int = 40,
     for (track, side, sector), payload in (sectors or {}).items():
         groups.setdefault((track, side), []).append(
             Sector(track, sector, bytearray(payload), side=side,
-                   length_code=1))
+                   density=density, length_code=1))
     for (track, side), group in groups.items():
         group.sort(key=lambda s: s.sector)
         image.format_track(track, side, group)

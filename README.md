@@ -102,10 +102,15 @@ level; full proprietary DOS boot BLOCKED.**
   performs the disk probe, restores drive 0 in MFM, waits for index pulses,
   copies the sector into `0x4300` with two `INI`s per loop, rewinds the NMI
   vector at `0x4049` to `RETN` and jumps to the loaded sector. [C]
+- `disks/minidos-jv3.dsk` / `disks/minidos-dmk.dsk` — committed clean-room
+  boot media in two containers (JV3 and DMK, both double density and both
+  bootable by the real ROM). Regenerate with `tools/make_synthetic_disks.py`;
+  see `disks/README.md`. No proprietary system disk is shipped.
 - `tests/test_stage4_floppy.py` — diskless regression, .DSK fingerprinting,
   JV3 write-back/format (data + deleted DAM), WD1793 register/status/NMI
-  checks (Step, Write Track, DRQ watchdog, motor timeout, E4 latch), and
-  the end-to-end real-ROM boot → `MINIDOS` → `DIR` acceptance test.
+  checks (Step, Write Track, DRQ watchdog, motor timeout, E4 latch),
+  booting both committed `.dsk` files, and the real-ROM boot → `MINIDOS`
+  → `DIR` acceptance test.
   `python3 -m tests.test_stage4_floppy`
 - **DOS boot blocker**: no lawful TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 /
   DOSPLUS system disk is shipped here. Disassemblies and format docs were
