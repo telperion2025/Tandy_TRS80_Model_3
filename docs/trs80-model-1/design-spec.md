@@ -236,16 +236,18 @@ this repo, for use with the owner's real hardware.
   DAC with T-stamped PCM/events), `tools/timing_log.py` and
   `tests/golden/model1_timing.json` (boot → `READY` → `PRINT 9` → `9`
   → `READY` for both real ROMs), and `tests/test_model1_polish.py`.
-  External trs80gp trace comparison against that baseline is still pending
-  (the committed golden is the emulator's own deterministic trace); the
-  documented R/BIT/INI approximations are unchanged.
+  External trs80gp 2.5.8 bus traces were captured and compared: 227,651
+  consecutive boot/READY instructions match cycle-for-cycle, as do all eight
+  keyboard-character blocks of `PRINT 9`. See `trs80gp-comparison.md` and
+  `tools/compare_trs80gp_trace.py`. The trace has no `LD A,R` or `BIT`, so
+  the documented R/BIT approximations remain unexercised (INI/IND settled).
 - **Stage 5**: polish. ✔ COMPLETE 2026-11-28 for `.cas`/`.wav` containers,
   MODSEL 32-column rendering, explicit versioned save states and host-key
   coverage (lowercase + shifted punctuation) on both models.
   `tests/test_stage5_media.py` proves four container round trips and real-ROM
   CSAVE → WAV → CLOAD → LIST for Level I and Level II;
-  `tests/test_stage5_polish.py` covers keys, MODSEL and snapshots. External
-  trs80gp trace comparison remains pending.
+  `tests/test_stage5_polish.py` covers keys, MODSEL and snapshots. The
+  trs80gp timing cross-check is recorded in `trs80gp-comparison.md`.
 - **Stage 6**: Tkinter host frontend. ✔ COMPLETE 2026-11-28. The shared `ui/`
   frontend drives both models; Model I uses its real 384×192 dot raster via
   `PhotoImage`, and `ui/keymap.py` derives SHIFT from the typed character.

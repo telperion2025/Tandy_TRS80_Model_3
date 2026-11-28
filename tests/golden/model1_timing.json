@@ -1,6 +1,6 @@
 {
   "cpu_hz": 1774080,
-  "note": "Deterministic emulator baseline; ready for trs80gp bus-trace mapping.",
+  "note": "Deterministic emulator baseline; boot/PRINT 9 timing cross-checked against trs80gp 2.5.8.",
   "runs": {
     "level1": {
       "cassette_writes": [],

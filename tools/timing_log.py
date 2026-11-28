@@ -9,9 +9,10 @@ acceptance tests:
 
 Events are stamped with machine T-states (1,774,080 Hz).  The harness also
 captures scripted keyboard events (with their matrix row/bit) and cassette
-port 0xFF write/sound events.  This is the format a trs80gp bus trace can be
-mapped into when external golden traces are available; the committed golden
-file is the emulator's own deterministic baseline until then.
+port 0xFF write/sound events.  The committed golden is a deterministic local
+baseline; its boot and PRINT 9 instruction timing was cross-checked against
+trs80gp 2.5.8 bus traces (see docs/trs80-model-1/trs80gp-comparison.md and
+tools/compare_trs80gp_trace.py).
 
 Usage:
     python3 -m tools.timing_log --write     # regenerate tests/golden/model1_timing.json
@@ -145,7 +146,7 @@ def capture_all():
     return {
         "version": 1,
         "cpu_hz": 1_774_080,
-        "note": "Deterministic emulator baseline; ready for trs80gp bus-trace mapping.",
+        "note": "Deterministic emulator baseline; boot/PRINT 9 timing cross-checked against trs80gp 2.5.8.",
         "runs": {name: capture(name) for name in ("level1", "level2")},
     }
 

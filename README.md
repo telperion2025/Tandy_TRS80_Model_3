@@ -184,8 +184,8 @@ full TRSDOS boot BLOCKED.**
   not redistributed here. The FDC/image path is exercised with synthetic
   media instead; full boot remains a documented blocker.
 
-**Stage M1-4 (video pixels, cassette-aux sound, golden timing log): COMPLETE
-as an internal golden baseline; external trs80gp trace comparison pending.**
+**Stage M1-4 (video pixels, cassette-aux sound, golden timing log): COMPLETE;
+golden timing externally cross-checked against trs80gp 2.5.8.**
 
 - `model1/font_data.py` — the stock Model I CG bitmap (xtrs CG 1, MCM6674-
   derived with arrows) with the original copyright notice retained.
@@ -201,14 +201,16 @@ as an internal golden baseline; external trs80gp trace comparison pending.**
 - `tools/timing_log.py` + `tests/golden/model1_timing.json` — deterministic
   boot → `READY` → `PRINT 9` → `9` → `READY` log for both real ROMs, with
   key matrix events and port/sound events stamped in machine T-states.
-  `--verify` reproduces the golden bit-for-bit; this is the format to map
-  trs80gp bus traces into when external golden traces are available.
+  `--verify` reproduces the golden bit-for-bit. External trs80gp 2.5.8 bus
+  traces match the boot/READY and `PRINT 9` instruction streams cycle-for-
+  cycle; see `docs/trs80-model-1/trs80gp-comparison.md` and
+  `tools/compare_trs80gp_trace.py`.
 - `tests/test_model1_polish.py` — CG gate/glyph checks, semigraphics and
   physical raster checks (including the 3×4-dot squot), DAC law/PCM timing
   and motor-on switch checks, and the golden-log verification. All pass.
 
 **Stage 5 (polish): COMPLETE for cassette containers, MODSEL, save states
-and host-key coverage; external trs80gp trace comparison still pending.**
+and host-key coverage; external trs80gp timing cross-check complete.**
 
 - `media/cassette_media.py` — shared, machine-independent CAS/WAV layer. It
   converts captured `out_events` ↔ edge timelines ↔ CAS byte streams ↔ mono
@@ -293,11 +295,12 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 - ZEXDOC/ZEXALL: harness ready and validated in chunks (`<adc,sbc>` group
   passes OK so far); a full pass takes hours in pure Python — use the
   checkpoints.
-- Documented approximations to settle against external trs80gp golden traces:
-  R +2/instruction and `BIT (HL)` Y/X from the tested byte. The INI/IND and
-  OUTI/OUTD undocumented flags are now settled (N = bit 7 of the I/O byte,
-  PV = parity of the low-three-bit sum XOR B). The M1-4 golden log is a
-  deterministic *internal* baseline; trs80gp trace comparison is pending.
+- Documented approximations still open: R +2/instruction and `BIT (HL)` Y/X
+  from the tested byte. The INI/IND and OUTI/OUTD undocumented flags are now
+  settled (N = bit 7 of the I/O byte, PV = parity of the low-three-bit sum
+  XOR B). The trs80gp 2.5.8 comparison matched every instruction in the boot
+  and `PRINT 9` paths, but that trace executes no `LD A,R` and no `BIT`, so
+  neither approximation is exercised by it.
 - Video wait states remain a flat +6 T penalty on the Model III; exact
   M-cycle alignment is still deferred (Model I has no video wait states).
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path)
@@ -310,9 +313,10 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
   import/export for both cassette dialects.
 
-Next: external trs80gp trace comparison for the remaining timing
-approximations (R +2/instruction, `BIT (HL)` X/Y, flat Model III video wait
-states). Floppy hardware is in place, but real TRSDOS 1.3 / LDOS / NEWDOS /
+Next: targeted external tests for the remaining timing approximations
+(R +2/instruction, `BIT (HL)` X/Y, flat Model III video wait states); the
+generic boot/`PRINT 9` trace does not exercise them. Floppy hardware is in
+place, but real TRSDOS 1.3 / LDOS / NEWDOS /
 DOSPLUS boot validation (on both machines) still needs a lawful system disk
 image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter
 frontend in `ui/` supports both machines; remaining GUI work (optional
