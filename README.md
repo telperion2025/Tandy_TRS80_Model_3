@@ -151,11 +151,15 @@ level; full proprietary DOS boot BLOCKED.**
   Level II round trip (CSAVE captured → decoded: 255×00 leader, A5 sync,
   D3D3D3 header, filename char, program image byte-identical to RAM →
   re-injected as tape → CLOAD → LIST shows the program) and the Level I
-  250-baud pulse law. All pass. `python3 -m tests.test_model1_cassette`
+  250-baud round trip (128×00 leader, A5 sync, big-endian `4200`/end
+  addresses, verbatim program image, zero-sum checksum → CLOAD → LIST).
+  All pass. `python3 -m tests.test_model1_cassette`
 - `tests/test_model1_boot.py` — boots the **real Level I and Level II
   ROMs** to READY on both, types `PRINT 9` and gets ` 9`, checks the
-  Level II banner strings, keyboard OR-decode, and interrupt-latch
-  semantics. All pass. `python3 -m tests.test_model1_boot`
+  Level II banner strings, keyboard OR-decode, interrupt-latch semantics,
+  and BREAK at READY (Level I reprints READY, Level II re-prompts with
+  `>`; both abandon a partial line). All pass.
+  `python3 -m tests.test_model1_boot`
 
 **Stage M1-3 (Expansion Interface): COMPLETE at the hardware/register level;
 full TRSDOS boot BLOCKED.**
@@ -240,14 +244,15 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   deterministic *internal* baseline; trs80gp trace comparison is pending.
 - Video wait states remain a flat +6 T penalty on the Model III; exact
   M-cycle alignment is still deferred (Model I has no video wait states).
-- Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path),
-  cassette unit select 0x37E4 recorded (unit-2 hardware unmodelled), and
-  the 0xC0-0xFF video aliasing settled: another copy of 0x80-0xBF per
-  xtrs `trs_screen_write_char` [C]. Cassette port M1-2 complete: Level II
-  CSAVE/CLOAD round trip and Level I 250-baud law verified. M1-4 pixel
-  renderer and cassette-aux sound are now in place; remaining niceties:
-  .cas/.wav container import-export, Level I CLOAD round trip,
-  BREAK-at-READY ROM behaviour end-to-end.
+- Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path)
+  and at READY through the real ROMs (Level I reprints `READY`, Level II
+  re-prompts with `>`; both abandon a partial line). Cassette unit select
+  0x37E4 is recorded (unit-2 hardware unmodelled), and 0xC0-0xFF video
+  aliasing is settled: another copy of 0x80-0xBF per xtrs
+  `trs_screen_write_char` [C]. Cassette port M1-2 complete: Level II and
+  Level I CSAVE→CLOAD round trips both verified. M1-4 pixel renderer and
+  cassette-aux sound are in place; remaining nicety: .cas/.wav container
+  import-export.
 
 Next: Stage 5 polish — MODSEL/save states, `.cas`/`.wav` containers and
 fuller host-key coverage for lowercase/punctuation on both machines, plus

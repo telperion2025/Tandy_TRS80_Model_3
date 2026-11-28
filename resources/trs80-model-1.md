@@ -17,6 +17,12 @@ Source collection for the Model I extension of the from-scratch TRS-80 emulator.
 
 - **kiwisincebirth/TRS-80-ROMS** — documented, buildable source for the official ROMs; the Level II keyboard driver (KBDDRV at 0x03E3, rlc c row walk 0x3801..0x3880 with change-detect against the rollover table at 0x4036) was confirmed from the MDL1REV4.Z80 listing: ([GitHub](https://github.com/kiwisincebirth/TRS-80-ROMS)).
 - **RetroStack/TRS-80-Model-I-System-ROMs** — the ROM binaries this repo wraps (Option 2x64 pack: `rom_a_L1.bin` 4 K Level I; `rom_a_L2_v13.bin` + `rom_b_L2_v13.bin` = 12 K Level II v1.3): ([GitHub](https://github.com/RetroStack/TRS-80-Model-I-System-ROMs)).
+- **trs-80.com Level I ROM disassembly** — line-by-line listing of the 4K
+  ROM; CSAVE at `0F3BH`/`0F4BH`, write-byte `0FA9H` and write-bit `0FC5H`
+  settle the 250-baud clock/data pulse law and the 128-zero + `A5` + big-
+  endian address header: ([trs-80.com](http://trs-80.com/sub-disassem-rom-level-1.htm)).
+- **trs-80.com tape/file structures** — Level I, Level II BASIC, SYSTEM and
+  editor/assembler tape layouts: ([trs-80.com](https://www.trs-80.com/sub-tips-file-formats.htm)).
 - **trs-80.com ROM hub** — ROM versions and checksums for the Model I: ([trs-80.com](https://www.trs-80.com/main-internal-rom-related.htm)).
 
 ## Priority order for open design-spec blockers
@@ -25,3 +31,5 @@ Source collection for the Model I extension of the from-scratch TRS-80 emulator.
 2. Cassette containers — .cas/.wav import-export for the pulse-capture format (the port law itself is settled and round-trip verified).
 
 Settled 2026-11-27: 0xC0-0xFF video aliasing (another copy of 0x80-0xBF, per xtrs `trs_screen_write_char`); BREAK as plain matrix key (6, bit 2), no NMI; 0x37E4 = cassette unit select (bit 0 = unit 2, per xtrs `trs_cassette_select`); the full cassette port 0xFF law (per xtrs `trs_io.c` + the Level II ROM source MDL1LEV2.Z80 — CTPULS/CASOUT/CWRTON/CSAVE/CTBIT/CLOAD, verified with a CSAVE→CLOAD round trip in this emulator).
+
+Settled 2026-11-28: the Level I CSAVE→CLOAD→LIST round trip (128-zero leader, `A5`, big-endian `4200`/end addresses, verbatim program bytes, zero-sum checksum) against the Level I ROM disassembly; and BREAK at READY through both real ROMs (Level I reprints `READY`, Level II re-prompts with `>`, both abandon a partial line).

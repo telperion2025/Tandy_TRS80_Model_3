@@ -165,6 +165,54 @@ def test_break_key():
     m.keyboard.release('BREAK')
 
 
+def test_break_at_ready():
+    """BREAK at the READY prompt is a ROM-level behaviour, not just a matrix
+    key.  Driven through the real ROMs: Level I reissues READY, Level II just
+    re-prompts with '>'; both abandon a partially typed line, print no error,
+    and use no NMI/latch path (the key is polled at row 6, bit 2). [C]
+    """
+    print("BREAK at READY:")
+    for which, boot, reprompt in (("level1", 40, True), ("level2", 45, False)):
+        m = new_machine(which)
+        frames(m, boot)
+        if which == "level2":
+            tap(m, "ENTER")
+            frames(m, 80)
+        before = m.video.screen_text()
+        check(f"{which} starts at READY", before.endswith("READY\n>_"),
+              repr(before[-30:]))
+        tap(m, "BREAK")                 # empty line
+        frames(m, 10)
+        after = m.video.screen_text()
+        if reprompt:
+            check(f"{which} BREAK reprints READY",
+                  after.count("READY") == before.count("READY") + 1 and
+                  after.endswith("READY\n>_"), repr(after[-40:]))
+        else:
+            check(f"{which} BREAK re-prompts without READY",
+                  after.count("READY") == before.count("READY") and
+                  after.count("\n") == before.count("\n") + 1 and
+                  after.endswith(">_"), repr(after[-40:]))
+        check(f"{which} BREAK prints no error",
+              not any(e in after for e in ("WHAT", "SORRY", "ERROR")),
+              repr(after[-40:]))
+
+        # A half-typed line is abandoned by the same key press.
+        for ch in "PRINT 9":
+            tap(m, "SPACE" if ch == " " else ch)
+        frames(m, 5)
+        typed = m.video.screen_text()
+        check(f"{which} accepted the partial line",
+              "PRINT 9" in typed and typed.split('\n')[-1].startswith(">"),
+              repr(typed[-40:]))
+        tap(m, "BREAK")
+        frames(m, 10)
+        after = m.video.screen_text()
+        check(f"{which} BREAK clears the partial line",
+              after.endswith("READY\n>_") if reprompt
+              else after.endswith(">_"), repr(after[-60:]))
+
+
 def test_cassette_select():
     """0x37E4 write = cassette UNIT select (bit 0 = cassette 2), recorded
     only; baud rate is software timing, not this port. Reads float high.
@@ -210,6 +258,7 @@ if __name__ == "__main__":
     test_keyboard_or_decode()
     test_interrupt_latch()
     test_break_key()
+    test_break_at_ready()
     test_cassette_select()
     test_video_alias()
     print()

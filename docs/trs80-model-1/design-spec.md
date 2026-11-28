@@ -99,7 +99,11 @@ the Model III, so scripted keys must be held across a poll [C].
 BREAK hardware path — NMIs exist only on the Model III/4, and the EI latch
 carries only the timer and disk bits, so the ROMs must poll BREAK via the
 matrix scan. Settled 2026-11-27 [C per xtrs `trs_keyboard.c` TK_Break =
-TK(6,2) + `trs_interrupt.c` "NMIs (M3/4/4P only)"].
+TK(6,2) + `trs_interrupt.c` "NMIs (M3/4/4P only)"]. At READY the real
+ROMs consume it through that polled scan (settled 2026-11-28): Level I
+prints a newline and a fresh `READY` prompt; Level II prints only a
+fresh `>` prompt; both abandon a partially typed line and print no error.
+`tests/test_model1_boot.py::test_break_at_ready` [C].
 
 ## 4. I/O ports (Z80 IN/OUT, low port byte decoded)
 
@@ -125,12 +129,17 @@ TK(6,2) + `trs_interrupt.c` "NMIs (M3/4/4P only)"].
   - **Read pulse law** (CTBIT at 0x0241): poll IN bit 7 until a
     transition, delay ~700 µs, OUT constant level to reset the flipflop,
     delay ~975 µs, IN again: second pulse in the window = 1 bit.
-  - **Level I law** (measured 2026-11-27): same pulse shape, half-pulse
+  - **Level I law** (measured 2026-11-27/28): same pulse shape, half-pulse
     222 T, zero-bit gap 6331 T → bit cell ≈ 3.8 ms (~250 baud); CSAVE
-    takes no filename operand.
-  - Verified end-to-end: Level II CSAVE captured → decoded (leader/A5/
-    D3D3D3/'T'/program image byte-identical to RAM) → re-injected as tape
-    input → CLOAD → LIST shows the program.  `tests/test_model1_cassette.py`.
+    takes no filename operand.  Per the Level I ROM disassembly
+    (CSAVE 0F3BH → 0F4BH → write-byte 0FA9H → write-bit 0FC5H), every bit
+    has a clock pulse, a `1` adds a second pulse ~3412 T later, and a `0`
+    adds a 256-iteration delay.  The file is 128 × `00`, `A5`, start MSB/
+    LSB (`42 00` for BASIC), end MSB/LSB, verbatim bytes from 0x4200 to
+    end, then a checksum whose sum with the data is zero. [C]
+  - Verified end-to-end for both ROMs: CSAVE captured → decoded →
+    re-injected as tape input → CLOAD → LIST shows the program.
+    `tests/test_model1_cassette.py`.
 - `0xE0` — emulator-only interrupt mask convenience. A real Model I has no
   interrupt mask register; the INT line is asserted whenever the active-high
   latch is nonzero (xtrs does this). Default 0xFF so the unmodified ROMs see
@@ -211,10 +220,9 @@ this repo, for use with the owner's real hardware.
 
 - **M1-1**: bus + keyboard + video + machine loop + Level I and
   Level II boot to READY, `PRINT 9` on both. ✔
-- **M1-2**: cassette port hardware. ✔ COMPLETE 2026-11-27 (port law +
-  pulse capture/injection + Level II CSAVE→CLOAD round trip + Level I
-  250-baud law; remaining nicety: .cas/.wav container import-export, and
-  Level I CLOAD round trip).
+- **M1-2**: cassette port hardware. ✔ COMPLETE 2026-11-28 (port law +
+  pulse capture/injection + Level II *and* Level I CSAVE→CLOAD round trips;
+  remaining nicety: .cas/.wav container import-export).
 - **M1-3**: Expansion Interface: FDC (WD1771 Type I-IV, JV1/DMK images),
   RS-232 and clock. ✔ COMPLETE at the hardware/register level 2026-11-28
   (`tests/test_model1_ei.py`, all existing suites still pass). Full TRSDOS

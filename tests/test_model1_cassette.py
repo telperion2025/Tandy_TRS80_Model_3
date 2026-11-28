@@ -25,7 +25,7 @@ Usage:
     python3 -m tests.test_model1_cassette          # everything
     python3 tests/test_model1_cassette.py port     # fast unit tests only
     python3 tests/test_model1_cassette.py l2       # Level II round trip
-    python3 tests/test_model1_cassette.py l1       # Level I pulse law
+    python3 tests/test_model1_cassette.py l1       # Level I round trip
 
 The l2/l1 sections run the real ROMs for several seconds of machine
 time each (a full CSAVE leader is ROM-driven and cannot be shortened);
@@ -87,6 +87,41 @@ def decode_pulses(pulses, pair_max):
             v = (v << 1) | b
         out.append(v)
     return bits, out
+
+
+def type_chars(m, text):
+    """Type characters WITHOUT ENTER -- lets a test arm the pulse capture
+    before the ROM starts the motor on the final ENTER keystroke."""
+    for ch in text:
+        key = 'SPACE' if ch == ' ' else ch
+        m.keyboard.press(key)
+        m.run_frames(3)
+        m.keyboard.release(key)
+        m.run_frames(2)
+
+
+def arm_capture(m, command):
+    """Type a cassette command, clear the capture, then press ENTER."""
+    type_chars(m, command)
+    cas = m.bus.cassette
+    cas.out_events.clear()
+    m.keyboard.press('ENTER')
+    m.run_frames(3)
+    m.keyboard.release('ENTER')
+    return cas
+
+
+def run_tape(m, seconds):
+    """Run until the cassette motor has started and then stopped."""
+    cas = m.bus.cassette
+    started = False
+    for _ in range(60 * seconds):
+        m.run_frames(1)
+        if cas.motor:
+            started = True
+        elif started:
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -231,20 +266,28 @@ def test_level2_roundtrip():
 
 
 # ---------------------------------------------------------------------------
-def test_level1_law():
-    """Level I (250 baud): CSAVE pulse law.  The Level I ROM uses the same
-    pulse shape but a longer bit gap (~6331 T = 3.8 ms -> ~250 baud).
-    Its CSAVE needs no filename operand."""
-    print("Level I CSAVE pulse law:")
+def test_level1_roundtrip():
+    """Level I (250 baud): full CSAVE → decode → CLOAD → LIST round trip.
+
+    The 1977 ROM's CSAVE (0F3BH/0F4BH/0FA9H/0FC5H, per the trs-80.com Level I
+    disassembly) writes a 128-byte zero leader, A5 sync, BIG-ENDIAN start and
+    end addresses, the program bytes from 0x4200..end, then a checksum whose
+    sum with the data is zero.  Each bit has a clock pulse; a 1 bit adds a
+    second pulse 3412 T later, while a 0 bit adds a 256-iteration delay and
+    so leaves a ~6331 T gap before the next bit's clock.  [C]
+    """
+    print("Level I CSAVE/CLOAD round trip:")
     m = new_machine("level1")
     m.run_frames(40)
-    m.type_line('CSAVE')
-    m.bus.cassette.out_events.clear()
-    m.run_frames(60 * 4)               # leader only; no need to finish
-    cas = m.bus.cassette
+    m.type_line('10 PRINT 9')
+    m.run_frames(20)
+    ram = bytes(m.bus.ram)
+
+    cas = arm_capture(m, 'CSAVE')
+    check("Level I CSAVE finished", run_tape(m, 15))
     ev = cas.out_events
-    check("Level I CSAVE produced pulses", len(ev) > 1000, f"{len(ev)} events")
-    check("motor still on during leader", cas.motor is True)
+    check("Level I CSAVE produced pulses", len(ev) > 3000, f"{len(ev)} events")
+    check("motor off after save", cas.motor is False)
     # Half-pulse spacing (Level I delay loop is one count shorter):
     d0 = [i for i, (t, d) in enumerate(ev) if d == 0]
     half = ev[d0[0]][0] - ev[d0[0] - 1][0]
@@ -253,11 +296,52 @@ def test_level1_law():
     gap = ev[d0[0] + 1][0] - ev[d0[0]][0]
     check("zero-bit gap ~6331 T (250-baud cell)", abs(gap - 6331) <= 150,
           str(gap))
+
+    # The short clock→data gap is ~3412 T; the long zero-bit gap is ~6775 T
+    # between data-1 pulses.  pair_max sits between them.
     pulses = [t for (t, d) in ev if d == 1]
-    bits, by = decode_pulses(pulses, pair_max=4500)
-    check("Level I leader decodes as zero bytes",
-          all(b == 0 for b in by[:32]) and len(by) >= 32,
-          f"{len(by)} bytes")
+    bits, by = decode_pulses(pulses, pair_max=5000)
+    check("128-byte zero leader", len(by) >= 133 and
+          by[:128] == bytes(128), f"{len(by)} bytes decoded")
+    check("A5 sync byte after leader", by[128] == 0xA5, hex(by[128]))
+    check("start address 0x4200 (big-endian)", by[129:131] == b"\x42\x00",
+          by[129:131].hex(' '))
+    end = (by[131] << 8) | by[132]
+    check("end address points past the program", end == 0x420B, hex(end))
+    prog = bytes(by[133:133 + (end - 0x4200)])
+    check("tape program image matches RAM verbatim",
+          prog == ram[0x4200 - 0x4000:end - 0x4000], prog.hex(' '))
+    check("checksum sums to zero with the data",
+          len(by) > 133 + len(prog) and
+          (sum(prog) + by[133 + len(prog)]) & 0xFF == 0,
+          hex(by[133 + len(prog)]) if len(by) > 133 + len(prog) else "absent")
+
+    # ---- CLOAD it back --------------------------------------------------
+    m.type_line('NEW')
+    m.run_frames(20)
+    check("NEW wiped the program", m.video.screen_text().endswith("READY\n>_"),
+          repr(m.video.screen_text()[-30:]))
+
+    arm_capture(m, 'CLOAD')
+    injected = False
+    for _ in range(60 * 15):
+        m.run_frames(1)
+        if cas.motor and not injected:
+            t0 = m._t
+            cas.in_transitions = [(t0 + 50000 + (p - pulses[0]), 1)
+                                  for p in pulses]
+            injected = True
+    check("CLOAD turned the motor on", injected)
+    m.run_frames(60 * 12)
+    check("back at READY after CLOAD",
+          m.video.screen_text().endswith("READY\n>_"),
+          repr(m.video.screen_text()[-40:]))
+
+    m.type_line('LIST')
+    m.run_frames(30)
+    check("LIST shows '10 PRINT 9' after CLOAD",
+          "10  PRINT 9" in m.video.screen_text(),
+          repr(m.video.screen_text()[-80:]))
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +352,7 @@ def main():
     if which in ("all", "l2"):
         test_level2_roundtrip()
     if which in ("all", "l1"):
-        test_level1_law()
+        test_level1_roundtrip()
     print()
     if FAILURES:
         print(f"{len(FAILURES)} FAILURE(S):")
