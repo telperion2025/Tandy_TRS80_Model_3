@@ -20,6 +20,10 @@ Usage:
     m = Model1(level2_rom)
     m.run_frames(5)
     print(m.video.screen_text())
+
+    # With an Expansion Interface and a mounted JV1 disk:
+    m = Model1(level2_rom, ei=True)
+    m.bus.mount_disk(0, image)
 """
 import os
 import sys
@@ -40,8 +44,11 @@ T_PER_TIMER = CPU_HZ // TIMER_HZ        # 44352
 class Model1:
     """A bootable TRS-80 Model I (1977 base machine, 16K RAM default)."""
 
-    def __init__(self, rom: bytes, ram_size: int = 0x4000):
+    def __init__(self, rom: bytes, ram_size: int = 0x4000,
+                 ei: bool = False, uart: bool = True, clock: bool = True):
         self.bus = Model1Bus(rom, ram_size)
+        if ei:
+            self.bus.attach_expansion_interface(uart=uart, clock=clock)
         self.keyboard = Keyboard()
         self.bus.keyboard = self.keyboard
         self.video = Video(self.bus)
@@ -71,6 +78,9 @@ class Model1:
         ts = self.cpu.step()
         self._t += ts
         self.bus.cassette.stamp(self._t)
+        # EI FDC and clock run from the same CPU T-states; with no EI the
+        # bus short-circuits this, so diskless behaviour is unchanged.
+        self.bus.tick(ts)
         return ts
 
     def run_tstates(self, tstates: int) -> None:
