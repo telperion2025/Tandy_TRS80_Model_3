@@ -1,25 +1,22 @@
 """Model III video: render the 1K video RAM into a text screen.
 
 The Model III screen is 64 characters x 16 lines = 1024 bytes, mapped at
-0x3C00-0x3FFF, one byte per cell.  The byte is the character code; the
-character generator's low 64 codes are the standard TRS-80 set (space,
-punctuation, digits, uppercase) and codes 64-127 form the 2x3-block
-graphics set, entered on the real keyboard as SHIFT+key.
+0x3C00-0x3FFF, one byte per cell.  Character codes follow the Model III
+manual (Appendix C) [C]:
 
-For Stage 1 we render ASCII text; the pixel-accurate 128x48 graphics
-grid and the 32-char (MODSEL) doubling arrive with the graphical frame
-renderer.  Character semantics (TRM p. 16):
+    0x00-0x1F: control codes when PRINTed, 32 special display glyphs
+               when POKEd directly into video RAM
+    0x20-0x7F: standard ASCII text (the Model III, unlike the Model I,
+               really does draw lowercase letters)
+    0x80-0xBF: the 64 semigraphics codes (2 columns x 3 rows of blocks)
+    0xC0-0xFF: space-compression / special character codes
 
-    code < 0x80:  bit 7 clear = text cell
-    code >= 0x80: bit 7 set, bit 6 clear = graphics cell (bits 0-5 select
-                  one of 64 2x3 block patterns); bit 6 set is invalid on
-                  the Model III but renders as blank on real hardware.
-
-The TRS-80 character set is *not* ASCII: codes 0x00-0x1F are the
-graphics set (space, then blocks), 0x20-0x7F is text.  The ROM's
-keyboard/BASIC always writes 0x20-0x7F for text, so for boot testing
-we map 0x20-0x7F straight to ASCII and render everything else as a
-box-glyph placeholder. [C]
+For text diagnostics `screen_text()` intentionally renders graphics and
+compression codes as spaces (the ROM blinks a graphics code at the cursor,
+and the Stage 1 tests expect a clean `READY\n>` prompt).  `graphics_rows()`
+exposes the exact 2x3 block pattern so Stage 3 can test all 64 graphics
+codes without changing that text view.  The 32-char (MODSEL) doubling and
+the pixel-accurate framebuffer remain Stage 5.
 """
 
 # Screen geometry (TRM p. 15-16).
@@ -27,6 +24,30 @@ SCREEN_COLS = 64
 SCREEN_ROWS = 16
 VRAM_BASE = 0x3C00
 VRAM_SIZE = SCREEN_COLS * SCREEN_ROWS   # 1024
+
+# The low six bits of a graphics code are the six squots of the 2x3 cell.
+# Model III manual Appendix C / "TRS-80 Tips and Tricks - Graphics":
+# bit 0 = top-left, 1 = top-right, 2 = middle-left, 3 = middle-right,
+# 4 = bottom-left, 5 = bottom-right.  Thus 0x80 is blank and 0xBF is
+# all six squares lit. [C]
+GRAPHICS_BITS = (0x01, 0x02, 0x04, 0x08, 0x10, 0x20)
+
+
+def graphics_rows(code: int):
+    """Return the 2x3 block pattern for a Model III graphics code.
+
+    The result is three rows of two booleans, in display order:
+
+        ((top-left,    top-right),
+         (middle-left, middle-right),
+         (bottom-left, bottom-right))
+    """
+    mask = code & 0x3F
+    return tuple(
+        (bool(mask & GRAPHICS_BITS[row * 2]),
+         bool(mask & GRAPHICS_BITS[row * 2 + 1]))
+        for row in range(3)
+    )
 
 
 class Video:
@@ -45,10 +66,11 @@ class Video:
             if 0x20 <= c < 0x7F:
                 out.append(chr(c))
             elif c == 0x00 or c >= 0x80:
-                out.append(' ' if c == 0 or c >= 0x80 else '\u2588')
+                # Graphics / compression codes are blank in the text view;
+                # the ROM's blinking cursor is a graphics byte (0xB0).
+                out.append(' ')
             else:
-                # 0x01-0x1F: the 32 graphics codes; render as a filled
-                # block so graphics tests can eyeball them.
+                # 0x01-0x1F: the 32 special display codes.
                 out.append('\u2588')
         return ''.join(out).rstrip()
 

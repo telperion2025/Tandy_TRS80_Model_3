@@ -200,7 +200,7 @@ this repo, for use with the owner's real hardware.
 
 ## 8. Stages
 
-- **M1-1 (this stage)**: bus + keyboard + video + machine loop + Level I and
+- **M1-1**: bus + keyboard + video + machine loop + Level I and
   Level II boot to READY, `PRINT 9` on both. ✔
 - **M1-2**: cassette port hardware. ✔ COMPLETE 2026-11-27 (port law +
   pulse capture/injection + Level II CSAVE→CLOAD round trip + Level I

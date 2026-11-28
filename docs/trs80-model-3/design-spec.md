@@ -109,12 +109,33 @@ tests/  assets/
 
 ## 6. Implementation stages
 
-1. **Stage 0 — Z80 core**, validated with ZEXDOC/ZEXALL. No machine attached.
-2. **Stage 1 — memory/ROM/video/keyboard**: real ROM boots to `READY`. Marker: full Level II BASIC prompt, basic typewriter loop and video RAM behaviour correct.
-3. **Stage 2 — cassette**: `CLOAD` a real software tape, `CSAVE` round-trips.
-4. **Stage 3 — BASIC regression**: run known-compute programs incl. 64-char graphics test, byte-peek/poke `POKE 15360`.
-5. **Stage 4 — floppy**: TRSDOS 1.3 boot from a JV1 image, `DIR`, `COPY`; then LDOS 5.3, NEWDOS/80.
-6. **Stage 5 — polish**: sound via aux line, printer buffer, UI wrapper, save states.
+1. **Stage 0 — Z80 core**: COMPLETE (`z80/core.py` + `tests/test_z80_core.py`); a full ZEXDOC/ZEXALL pass with the checkpointed runner is still pending.
+2. **Stage 1 — memory/ROM/video/keyboard**: COMPLETE. Real Rev C ROM boots to `READY`; line editor, `CLS`, `PRINT 9` and the interrupt-driven key scan work.
+3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
+4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
+5. **Stage 4 — floppy**: NOT STARTED. WD1793 at `0xF0–0xF3`, JV1/DMK images, TRSDOS 1.3 boot, `DIR`, `COPY`; then LDOS 5.3, NEWDOS/80.
+6. **Stage 5 — polish**: NOT STARTED. Sound via aux line, printer buffer, UI wrapper, save states, pixel framebuffer and MODSEL rendering.
+
+### Stage 3 validation (2026-11-28)
+
+`tests/test_stage3_basic.py` boots the real Rev C ROM and drives the actual
+BASIC interpreter (no Python reimplementation of the language):
+
+- precedence and floating-point arithmetic (`2+3*4`, `(2+3)*4`, `10/4`),
+  `INT`, `ABS`, `SQR` and `LEN`;
+- a `FOR`/`NEXT` accumulator summing to 55, and string concatenation with
+  `CHR$`;
+- `POKE 15360,n` / `PRINT PEEK(15360)` proving `0x3C00` is CPU-visible
+  video RAM;
+- the Model III manual's 64-character graphics loop (`FOR I=128 TO 191:
+  POKE 15360+I-128,I:NEXT I`), checked against `graphics_rows()` for every
+  code. The documented bit layout is bit 0/1 = top pair, 2/3 = middle
+  pair, 4/5 = bottom pair, so `0x80` is blank and `0xBF` is all six
+  squares lit. [C per the Model III manual's graphics chapter]
+
+`screen_text()` deliberately keeps graphics bytes blank so the Stage 1
+tests still see a clean `READY\n>` prompt; the Stage 3 graphics check reads
+video RAM and `graphics_rows()` instead. All seven test modules pass.
 
 ## 7. Reference docs and remaining open items
 

@@ -62,6 +62,20 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   passes can be run in chunks. Suites are public domain; fetch
   `zexdoc.com`/`zexall.com` from the `agn453/ZEXALL` GitHub repo.
 
+**Stage 3 (ROM BASIC regression): COMPLETE.**
+
+- `tests/test_stage3_basic.py` — boots the **real Rev C ROM** and drives the
+  interpreter directly: `2+3*4` (precedence), `(2+3)*4`, `10/4`, `INT`,
+  `ABS`, `SQR`, `LEN`, a `FOR`/`NEXT` sum to 55, `CHR$` and string
+  concatenation, `POKE 15360` / `PRINT PEEK(15360)`, and the manual's
+  64-character graphics loop (`FOR I=128 TO 191:POKE 15360+I-128,I:NEXT I`).
+  All pass with the full suite. `python3 -m tests.test_stage3_basic`
+- `machine/video.py` — `graphics_rows()` decodes the Model III's 64
+  semigraphics codes into the documented 2×3 squot pattern (bit 0/1 top
+  pair, 2/3 middle, 4/5 bottom; `0x80` blank, `0xBF` all lit). The text
+  view still blanks graphics bytes so the blinking cursor does not break
+  Stage 1's `READY\n>` assertion.
+
 ## Model I (1977) extension
 
 **Stage M1-1 (Model I machine layer + ROM boot, Level I and Level II): COMPLETE.**
@@ -78,8 +92,8 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   ROM indexed by bits 5-0 with bits 6-7 selecting two 64-glyph halves.
   Level II stores letters at 0x01-0x1A (bit 6 cleared); Level I stores
   plain ASCII 0x40-0x5F; both decode identically. 0x80-0xBF = 2x3 block
-  graphics; 0xC0-0xFF aliased by bit 7 (undecoded on real hardware) [S]
-  TBD vs trs80gp.
+  graphics; 0xC0-0xFF is another copy (bit 6 undecoded on real hardware)
+  [C per xtrs `trs_screen_write_char`, settled 2026-11-27].
 - `model1/keyboard.py` — Model I matrix (same rows as the Model III
   except row 7 = LSHIFT only, plus `[ \ ] ^ _` at row 3 bits 3-7); both
   shift keys at (7,0).
@@ -150,7 +164,7 @@ ROM sources and behavioural oracles are curated in
 
 Each fix has a regression check in `tests/test_z80_core.py`.
 
-### Known issues / next (Stage 2)
+### Known issues / next
 
 - ZEXDOC/ZEXALL: harness ready and validated in chunks (`<adc,sbc>` group
   passes OK so far); a full pass takes hours in pure Python — use the
@@ -168,10 +182,11 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   niceties: .cas/.wav container import-export, Level I CLOAD round trip,
   BREAK-at-READY ROM behaviour end-to-end.
 
-Next: TRSDOS/LDOS disk boot validation once a lawful system disk and EI
-boot ROM are supplied; then Stage 2 remainder — .cas/.wav tape containers
-and ROM BASIC fully functional (variables/math/string functions) on both
-machines.
+Next: Model III Stage 4 (WD1793, JV1/DMK, TRSDOS/LDOS/NEWDOS boot). That
+needs a lawful system disk image; the Model I TRSDOS 2.3 path has the same
+blocker (no disk image or EI boot ROM in `roms/`). Then Stage 5 polish:
+pixel framebuffer / MODSEL, sound, save states, `.cas`/`.wav` containers
+and fuller host-key coverage for lowercase/punctuation on both machines.
 
 ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
 `roms/model1_level2.rom.b64` are private to this repo; they are for use
