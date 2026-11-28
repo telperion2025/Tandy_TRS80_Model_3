@@ -102,17 +102,38 @@ def _snap_checks(m, label):
     cas.out_events = [(m._t + 10, 1), (m._t + 20, 0)]
     cas.in_transitions = [(m._t + 30, 1), (m._t + 40, 0)]
     cas.in_pos = 1
+    # Host-side peripheral captures are snapshots too, even though they are
+    # not architectural: the printer panel and sound monitor must not lose
+    # their history across a state restore.  [S]
+    m.bus.printer_output[:] = [0x41, 0x0D, 0x0A, 0x42]
+    cas.sound_events = [(m._t + 50, 1), (m._t + 60, 2)]
+    cas.sound_pcm = bytearray((127, 254, 0))
+    cas.sound_level = 2
+    cas._sound_armed = True
+    cas._sound_flushed_t = m._t + 60
+    cas._sound_roundoff = 0.25
     m.keyboard.set_key("LSHIFT", True)
     snapshot = m.save_state()
     m.keyboard.set_key("LSHIFT", False)
     saved_out = list(cas.out_events)
     saved_in = list(cas.in_transitions)
+    saved_printer = list(m.bus.printer_output)
+    saved_sound = (list(cas.sound_events), bytes(cas.sound_pcm),
+                   cas.sound_level, cas._sound_armed,
+                   cas._sound_flushed_t, cas._sound_roundoff)
 
     before = (m.video.screen_text(), m._t, m.cpu.pc,
               bytes(m.bus.ram), bytes(m.bus.vram))
     cas.out_events = []
     cas.in_transitions = []
     cas.in_pos = 0
+    m.bus.printer_output.clear()
+    cas.sound_events.clear()
+    cas.sound_pcm.clear()
+    cas.sound_level = 0
+    cas._sound_armed = False
+    cas._sound_flushed_t = 0
+    cas._sound_roundoff = 0.0
     m.type_line("NEW")
     m.run_frames(10)
     if hasattr(m.bus, "modsel"):
@@ -128,6 +149,14 @@ def _snap_checks(m, label):
     check(f"{label}: cassette event logs restored",
           cas.out_events == saved_out and cas.in_transitions == saved_in
           and cas.in_pos == 1, repr(cas.out_events))
+    check(f"{label}: printer capture restored",
+          m.bus.printer_output == saved_printer, repr(m.bus.printer_output))
+    sound_now = (list(cas.sound_events), bytes(cas.sound_pcm),
+                 cas.sound_level, cas._sound_armed,
+                 cas._sound_flushed_t, cas._sound_roundoff)
+    check(f"{label}: cassette-aux sound capture restored",
+          isinstance(cas.sound_pcm, bytearray) and sound_now == saved_sound,
+          repr(sound_now))
     held_restored = ("LSHIFT" in m.keyboard._down
                      if hasattr(m.keyboard, "_down")
                      else bool(m.keyboard.rows[7] & 0x01))
@@ -144,18 +173,32 @@ def test_save_state():
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "machine.state")
         m, _ = boot_to_ready()
+        sound3 = [(m._t + 7, 3)]
+        m.bus.printer_output[:] = [0x5A]
+        m.bus.cassette.sound_events = list(sound3)
         save_file(m, path)
         _snap_checks(m, "Model III")
         load_file(m, path)
         check("Model III: file round trip restores boot screen",
               m.video.screen_text().endswith("READY\n>"))
+        check("Model III: file round trip restores peripheral captures",
+              m.bus.printer_output == [0x5A]
+              and m.bus.cassette.sound_events == sound3,
+              repr((m.bus.printer_output, m.bus.cassette.sound_events)))
         m1 = new1("level2")
         boot_level2(m1)
+        sound1 = [(m1._t + 9, 1)]
+        m1.bus.printer_output[:] = [0x4B]
+        m1.bus.cassette.sound_events = list(sound1)
         save_file(m1, path)
         _snap_checks(m1, "Model I")
         load_file(m1, path)
         check("Model I: file round trip restores boot screen",
               m1.video.screen_text().endswith("READY\n>_"))
+        check("Model I: file round trip restores peripheral captures",
+              m1.bus.printer_output == [0x4B]
+              and m1.bus.cassette.sound_events == sound1,
+              repr((m1.bus.printer_output, m1.bus.cassette.sound_events)))
 
 
 # ---------------------------------------------------------------------------
