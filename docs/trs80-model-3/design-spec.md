@@ -62,7 +62,7 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 
 - The Model III display is a character-cell grid: byte code points map to a 64-char ASCII subset plus 128 graphics cells, each graphics cell divided into 2×3 blocks by the individual bits (bit 0 = top-left, etc.) [C].
 - Render 64×16 and the ROM's 32×16 (business/word processing) mode by scaling; the 32-char mode is MODSEL character-width doubling, not a second video RAM layout [C]. Stage 5 exposes this as `Video.screen_text_32()`; `screen_text()` stays 64-column so earlier assertions are unchanged.
-- Output: a 640×240 black-and-white framebuffer, blitted at 60 fps by the host frontend. No CRT timing emulation; re-render only dirty video-RAM bytes.
+- Output: a 640×240 black-and-white logical screen (64×16 cells, 10×15 px). The core has no separate Model III pixel framebuffer, so the Tk frontend draws the cell grid directly, including real semigraphics squots and MODSEL latching. No CRT timing emulation.
 - Ship a code-point→index font table derived from the ROM or a clean redraw (avoid verbatim Tandy font data lifted from other emulators).
 
 ### 4.4 Keyboard (`keyboard.py`)
@@ -91,7 +91,15 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 
 ### 4.8 Host frontends
 
-A terminal/`curses` frontend for Linux and macOS for v0, a `pygame`/`tkinter` window for v1 with `cassette-aux` audio toggle, matching your existing Python stack.
+IMPLEMENTED: a single `tkinter` window (`ui/tk_frontend.py`) drives both
+models. The Tk-free `ui/frontend.py` controller owns boot, frame stepping,
+key press/release, cassette import/export and save states; `ui/keymap.py`
+derives SHIFT from the typed character; `ui/render.py` supplies the Model I
+PPM raster cell geometry and Model III text/graphics helpers. Model III is
+drawn from the 64×16 character grid with real `graphics_rows()` squots and
+MODSEL latching (there is no separate Model III pixel framebuffer in the
+core). A terminal/`curses` frontend and a `cassette-aux` audio toggle remain
+future work.
 
 ## 5. Module architecture
 
@@ -102,8 +110,10 @@ trs80/
   bus.py        # memory + I/O trap routing, components' tick
   video.py  keyboard.py  cassette.py  floppy.py  printer.py
   machine.py    # unit assembly, containing all break/reset hooks
-frontends/
-  tui.py  window.py   # curses, then Tk/pygame
+ui/
+  frontend.py     # Tk-free controller (boot, keys, tape, states)
+  keymap.py  render.py
+  tk_frontend.py  # Tk window (curses frontend still TBD)
 cli.py          # boot, mount disk, convert WAV, disassemble
 tests/  assets/
 ```
@@ -115,7 +125,8 @@ tests/  assets/
 3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
 5. **Stage 4 — floppy**: COMPLETE at the hardware/synthetic-boot level (2026-11-28). WD1793 at `0xF0–0xF3`, JV1/JV3/DMK content-fingerprinted images, real-ROM boot of a clean-room synthetic DOS sector at `0x4300` and a `DIR` command. Full TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS boot remains BLOCKED pending a lawful system disk; see the Stage 4 validation section.
-6. **Stage 5 — polish**: COMPLETE for cassette containers, save states, host keys and MODSEL rendering (2026-11-28). `media/cassette_media.py` round-trips CAS/WAV at 250/500/1500 baud; `state.py` provides explicit versioned snapshots; `typing_key()` covers lowercase and shifted punctuation; `Video.screen_text_32()` renders the MODSEL latch without changing `screen_text()`. External trs80gp trace comparison, a host UI wrapper and sound/printer frontends remain open.
+6. **Stage 5 — polish**: COMPLETE for cassette containers, save states, host keys and MODSEL rendering (2026-11-28). `media/cassette_media.py` round-trips CAS/WAV at 250/500/1500 baud; `state.py` provides explicit versioned snapshots; `typing_key()` covers lowercase and shifted punctuation; `Video.screen_text_32()` renders the MODSEL latch without changing `screen_text()`. External trs80gp trace comparison and sound/printer frontends remain open.
+7. **Stage 6 — Tkinter frontend**: COMPLETE (2026-11-28). One `tkinter` window supports both models via `ui/`; `FrontendController` is Tk-free and acceptance-tested headlessly by `tests/test_stage6_frontend.py` (real-ROM boot, typing, CSAVE→CAS/WAV→CLOAD→LIST, MODSEL and save states on both machines). Model I uses its 384×192 dot raster; Model III draws the 64×16 grid with graphics squots. A curses frontend and audio/printer panels remain open.
 
 ### Stage 3 validation (2026-11-28)
 

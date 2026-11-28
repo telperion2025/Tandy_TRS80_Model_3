@@ -237,6 +237,32 @@ and host-key coverage; external trs80gp trace comparison still pending.**
   timing/pulses are unchanged, so the golden timing log still matches.
   `tests/test_stage5_polish.py` covers keys, MODSEL and save states.
 
+**Stage 6 (Tkinter host frontend): COMPLETE — one window drives both models.**
+
+- `ui/frontend.py` — a Tk-free `FrontendController` that owns all machine
+  interaction: cold-boot to READY, live frame stepping, key press/release
+  through the real matrix + SHIFT tables, CAS/WAV import with motor-triggered
+  delivery, CSAVE capture and CAS/WAV export, and save-state save/load. Keeping
+  it Tk-free means the whole frontend can be acceptance-tested headlessly.
+- `ui/keymap.py` — maps Tk `keysym`/`char` pairs to matrix key + SHIFT. Physical
+  Shift is deliberately ignored: the typed character's case (and punctuation
+  such as `!` vs `1`) drives the ROM shift tables, avoiding the uppercase-with-
+  SHIFT matrix error. Escape = BREAK, Home/Clear = CLEAR; arrows, F1-F3,
+  CONTROL and CAPS are matrix keys. [S]
+- `ui/render.py` — PPM conversion for the Model I 384×192 dot raster (loaded
+  into `tkinter.PhotoImage`) and cell/geometry helpers for the Model III 64×16
+  text grid, including `graphics_rows()` 2×3 squots and MODSEL's 32-column
+  layout. No proprietary font data is copied into the frontend.
+- `ui/tk_frontend.py` — the Tk app: live display, status bar, menus for reset,
+  CAS/WAV load, CSAVE capture/export, save states and zoom. Run it with
+  `python3 -m ui.tk_frontend --model m3` or
+  `python3 -m ui.tk_frontend --model m1 --level level2` (`--level level1`,
+  `--ei`, `--fdc`, `--rom`, `--scale` and `--no-boot` are also available).
+- `tests/test_stage6_frontend.py` — headless acceptance: key-map/rendering
+  helpers, plus real-ROM boots, host typing, CSAVE → CAS/WAV → CLOAD → LIST for
+  both models, MODSEL views and save-state round trips.
+  `python3 -m tests.test_stage6_frontend`
+
 ROM sources and behavioural oracles are curated in
 `resources/trs80-model-1.md`; ROM hashes and provenance in
 `roms/README.md`.
@@ -288,7 +314,9 @@ Next: external trs80gp trace comparison for the remaining timing
 approximations (R +2/instruction, `BIT (HL)` X/Y, flat Model III video wait
 states). Floppy hardware is in place, but real TRSDOS 1.3 / LDOS / NEWDOS /
 DOSPLUS boot validation (on both machines) still needs a lawful system disk
-image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM.
+image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter
+frontend in `ui/` supports both machines; remaining GUI work (optional
+sound/printer panels and a curses frontend) is not yet implemented.
 
 ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
 `roms/model1_level2.rom.b64` are private to this repo; they are for use

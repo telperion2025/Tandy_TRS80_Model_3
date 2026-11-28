@@ -246,3 +246,9 @@ this repo, for use with the owner's real hardware.
   CSAVE → WAV → CLOAD → LIST for Level I and Level II;
   `tests/test_stage5_polish.py` covers keys, MODSEL and snapshots. External
   trs80gp trace comparison remains pending.
+- **Stage 6**: Tkinter host frontend. ✔ COMPLETE 2026-11-28. The shared `ui/`
+  frontend drives both models; Model I uses its real 384×192 dot raster via
+  `PhotoImage`, and `ui/keymap.py` derives SHIFT from the typed character.
+  `tests/test_stage6_frontend.py` boots the real Level II ROM headlessly and
+  proves host typing, CSAVE → CAS → CLOAD → LIST and save-state restore.
+  Launch with `python3 -m ui.tk_frontend --model m1 --level level1|level2`.

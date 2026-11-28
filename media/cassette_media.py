@@ -51,8 +51,13 @@ M3_FAST_PILOT = 256
 # Values are taken from the ROM pulse measurements documented in
 # tests/test_model1_cassette.py and tests/test_stage2_cassette.py.
 SLOW_TIMING = {
-    250: (3412, 6331, 5000),       # Model I Level I
-    500: (1325, 3116, 2200),       # Model I Level II / Model III slow
+    # Measured from real-ROM CSAVE captures (dominant clock gaps): Level I
+    # has ~3412 T clock→data and ~6775 T bit cells; Level II / Model III slow
+    # has ~1780 T and ~3570 T.  Using the measured cell time matters for CAS
+    # *import*: the ROM's CLOAD loop is tolerant of jitter but not of a
+    # systematically short bit cell.  [C]
+    250: (3412, 6775, 5000),       # Model I Level I
+    500: (1780, 3570, 2600),       # Model I Level II / Model III slow
 }
 FAST_PAIR_GAP = 378                # 1 bit: fall→rise < 600 T
 FAST_BIT_GAP = 1135                # 0 bit: fall→rise >= 600 T

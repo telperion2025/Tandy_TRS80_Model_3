@@ -1,0 +1,309 @@
+"""Tk-free controller shared by the TRS-80 frontend and its acceptance tests.
+
+The GUI only owns key events and drawing.  Everything that touches a machine
+-- booting, typing, cassette import/export, save states and frame stepping --
+lives here so the frontend can be tested headlessly.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from machine.model3 import Model3, load_rom as load_model3_rom
+from media import (
+    MODEL1_CPU_HZ, MODEL3_CPU_HZ, WavData, cas_to_edges, edges_to_cas,
+    edges_to_wav, load_cas, out_events_to_edges, save_cas, wav_to_edges,
+    wav_to_transitions,
+)
+from model1.machine import Model1, load_rom as load_model1_rom
+from state import load_file, save_file
+
+from .keymap import MATRICES, char_to_trs, normalise_model
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ROMS = {
+    (3, None): ROOT / "roms" / "model3.rom.b64",
+    (1, "level1"): ROOT / "roms" / "model1_level1.rom.b64",
+    (1, "level2"): ROOT / "roms" / "model1_level2.rom.b64",
+}
+FORMAT_BIT_RATES = {
+    "level1": 250, "level2": 500, "m3-slow": 500, "m3-fast": 1500,
+}
+DEFAULT_LEVELS = frozenset({"level1", "level2"})
+
+
+class FrontendController:
+    """Drive one Model I or Model III machine from a host frontend."""
+
+    def __init__(self, model: int | str = 3, level: str = "level2", *,
+                 rom_path: str | os.PathLike[str] | None = None,
+                 ei: bool = False, fdc: bool = False,
+                 ram_size: int | None = None, bit_rate: int | None = None,
+                 boot: bool = True):
+        self.model = normalise_model(model)
+        self.level = level.lower() if self.model == 1 else None
+        if self.model == 1 and self.level not in DEFAULT_LEVELS:
+            raise ValueError("Model I level must be 'level1' or 'level2'")
+        self.ei = bool(ei)
+        self.fdc = bool(fdc)
+        self.ram_size = ram_size
+        self.rom_path = (Path(rom_path) if rom_path is not None
+                         else DEFAULT_ROMS[(self.model, self.level)])
+        self.cpu_hz = MODEL1_CPU_HZ if self.model == 1 else MODEL3_CPU_HZ
+        self.bit_rate = bit_rate or self._default_bit_rate()
+        self._hold_frames = 3 if self.model == 1 else 2
+        self._gap_frames = 2
+        self._pressed: set[str] = set()
+        self._shift_users: set[str] = set()
+        self._shift_owned = False
+        self._pending_tape: WavData | None = None
+        self.tape_armed = False
+        self.tape_running = False
+        self.machine = self.new_machine(boot=boot)
+
+    # -------------------------------------------------------------- machine
+    def _default_bit_rate(self) -> int:
+        if self.model == 1:
+            return 250 if self.level == "level1" else 500
+        return 1500          # Model III boots in 1500-baud (fast) tape mode
+
+    def new_machine(self, *, boot: bool = True):
+        """Construct (and optionally boot) a fresh machine."""
+        if self.model == 3:
+            machine = Model3(load_model3_rom(str(self.rom_path)),
+                             fdc=self.fdc)
+        else:
+            kwargs = {"ei": self.ei}
+            if self.ram_size is not None:
+                kwargs["ram_size"] = self.ram_size
+            machine = Model1(load_model1_rom(str(self.rom_path)), **kwargs)
+        self.machine = machine
+        self._pressed.clear()
+        self._shift_users.clear()
+        self._shift_owned = False
+        self._pending_tape = None
+        self.tape_armed = self.tape_running = False
+        if boot:
+            self.boot_to_ready()
+        return machine
+
+    def boot_to_ready(self) -> None:
+        """Walk the ROM's cold-start prompts to the BASIC READY prompt."""
+        if self.model == 3:
+            self._wait_for("Cass?")
+            self.tap("ENTER")
+            self._wait_for("Memory Size?")
+            self.tap("ENTER")
+        elif self.level == "level2":
+            self._wait_for("MEM SIZE?")
+            self.tap("ENTER")
+        self._wait_for("READY")
+
+    def _wait_for(self, text: str, limit: int = 800) -> None:
+        if text in self.machine.video.screen_text():
+            return
+        for _ in range(limit):
+            self.machine.run_frames(1)
+            if text in self.machine.video.screen_text():
+                return
+        raise RuntimeError(f"ROM did not reach {text!r} within {limit} frames")
+
+    def run_frames(self, frames: int = 1) -> None:
+        """Raw frame stepping (does not deliver queued cassette media)."""
+        self.machine.run_frames(frames)
+
+    def advance(self, frames: int = 1) -> None:
+        """Frame stepping used by the GUI: also arms queued cassette media."""
+        for _ in range(frames):
+            self.machine.run_frames(1)
+            self._deliver_pending_tape()
+
+    # -------------------------------------------------------------- keyboard
+    @property
+    def keyboard(self):
+        return self.machine.keyboard
+
+    def key_for_char(self, ch: str) -> tuple[str, bool] | None:
+        return char_to_trs(ch, self.model)
+
+    def press_key(self, name: str, shift: bool = False) -> bool:
+        """Press a matrix key (auto-repeat safe)."""
+        name = name.upper()
+        names = MATRICES[self.model]
+        if shift and "LSHIFT" not in names:
+            shift = False
+        if name not in names or name in self._pressed:
+            return False
+        if shift:
+            self._shift_users.add(name)
+            if not self._shift_owned:
+                self.keyboard.press("LSHIFT")
+                self._shift_owned = True
+        self.keyboard.press(name)
+        self._pressed.add(name)
+        return True
+
+    def release_key(self, name: str, shift: bool = False) -> bool:
+        name = name.upper()
+        if name not in self._pressed:
+            return False
+        self.keyboard.release(name)
+        self._pressed.discard(name)
+        if shift:
+            self._shift_users.discard(name)
+        if self._shift_owned and not self._shift_users:
+            self.keyboard.release("LSHIFT")
+            self._shift_owned = False
+        return True
+
+    def tap(self, name: str, shift: bool = False, *,
+            hold: int | None = None, gap: int | None = None) -> None:
+        self.press_key(name, shift)
+        self.machine.run_frames(self._hold_frames if hold is None else hold)
+        self.release_key(name, shift)
+        self.machine.run_frames(self._gap_frames if gap is None else gap)
+
+    def type_text(self, text: str) -> None:
+        """Type a host string through the real ROM keyboard scanner."""
+        for ch in text:
+            mapped = self.key_for_char(ch)
+            if mapped is None:
+                continue
+            name, shift = mapped
+            self.tap(name, shift)
+        self.tap("ENTER")
+
+    # -------------------------------------------------------------- display
+    def screen_text(self) -> str:
+        return self.machine.video.screen_text()
+
+    def screen_text_32(self) -> str:
+        return self.machine.video.screen_text_32()
+
+    @property
+    def modsel(self) -> bool:
+        bus = self.machine.bus
+        return bool(getattr(bus, "modsel", False) or
+                    getattr(getattr(bus, "cassette", None), "modesel", False))
+
+    def model1_ppm(self, scale: int = 2) -> bytes | None:
+        """Raw PPM pixels for the Model I physical raster; None on Model III."""
+        if self.model != 1:
+            return None
+        from .render import bits_to_ppm
+        return bits_to_ppm(self.machine.video.physical_framebuffer(), scale)
+
+    def status(self) -> str:
+        cas = self.machine.bus.cassette
+        motor = "ON" if getattr(cas, "motor", False) else "off"
+        tape = ("running" if self.tape_running else
+                "armed" if self.tape_armed else "empty")
+        model = f"Model {'III' if self.model == 3 else 'I'}"
+        if self.model == 1:
+            model += f" {self.level.replace('level', 'Level ')}"
+        return (f"{model}  T={self.machine._t:,}  motor {motor}  "
+                f"tape {tape}  {self.bit_rate} baud  MODSEL={int(self.modsel)}")
+
+    # -------------------------------------------------------------- cassette
+    def _reset_cassette_input(self) -> None:
+        cas = self.machine.bus.cassette
+        cas.in_pos = 0
+        cas.flipflop = False
+        cas.writing = False
+        for attr in ("lastnonzero", "pending_rise", "pending_fall"):
+            if hasattr(cas, attr):
+                setattr(cas, attr, False if attr.startswith("pending") else 0)
+
+    def arm_edges(self, edges, bit_rate: int | None = None) -> WavData:
+        """Queue an edge timeline; it is installed once CLOAD starts motor."""
+        if bit_rate is not None:
+            self.bit_rate = bit_rate
+        wav = WavData(list(edges), bit_rate=self.bit_rate)
+        self._pending_tape = wav
+        self.tape_armed = True
+        self.tape_running = False
+        self._reset_cassette_input()
+        self.machine.bus.cassette.in_transitions = []
+        return wav
+
+    def _deliver_pending_tape(self) -> None:
+        if self._pending_tape is None or self.tape_running:
+            return
+        cas = self.machine.bus.cassette
+        if not getattr(cas, "motor", False):
+            return
+        transitions = wav_to_transitions(
+            self._pending_tape, model=self.model,
+            bit_rate=self._pending_tape.bit_rate,
+            cpu_hz=self.cpu_hz, t0=self.machine._t + 50_000)
+        cas.in_transitions = transitions
+        self._reset_cassette_input()
+        self.tape_running = True
+
+    def load_cas(self, path: str | os.PathLike[str],
+                 bit_rate: int | None = None):
+        """Load a CAS file, fingerprinting its dialect when rate is omitted."""
+        cas = load_cas(path)
+        rate = bit_rate or FORMAT_BIT_RATES.get(cas.format, self.bit_rate)
+        self.arm_edges(cas_to_edges(cas.data, bit_rate=rate), rate)
+        return cas, rate
+
+    def load_wav(self, path: str | os.PathLike[str],
+                 bit_rate: int | None = None) -> WavData:
+        """Load a mono 8-bit PCM WAV as cassette input."""
+        rate = bit_rate or self.bit_rate
+        raw = Path(path).read_bytes()
+        decoded = wav_to_edges(raw, cpu_hz=self.cpu_hz, bit_rate=rate)
+        self.arm_edges(decoded.edges, rate)
+        return decoded
+
+    def clear_tape(self) -> None:
+        self._pending_tape = None
+        self.tape_armed = self.tape_running = False
+        self.machine.bus.cassette.in_transitions = []
+        self._reset_cassette_input()
+
+    def capture_csave(self, line: str | None = None, *, seconds: int = 15):
+        """Record one CSAVE via the real ROM and return its edge timeline."""
+        if line is None:
+            line = "CSAVE" if self.level == "level1" else 'CSAVE "T"'
+        cas = self.machine.bus.cassette
+        cas.out_events.clear()
+        self.type_text(line)
+        started = False
+        for _ in range(60 * seconds):
+            self.advance(1)
+            if getattr(cas, "motor", False):
+                started = True
+            elif started:
+                break
+        return out_events_to_edges(cas.out_events)
+
+    def export_wav(self, path: str | os.PathLike[str]) -> None:
+        """Write captured CSAVE pulses to WAV (edge cadence fixes the rate)."""
+        cas = self.machine.bus.cassette
+        edges = out_events_to_edges(cas.out_events)
+        if not edges:
+            raise ValueError("no captured CSAVE pulses to export")
+        edges_to_wav(edges, cpu_hz=self.cpu_hz, path=path)
+
+    def export_cas(self, path: str | os.PathLike[str], *,
+                   bit_rate: int | None = None):
+        cas = self.machine.bus.cassette
+        edges = out_events_to_edges(cas.out_events)
+        if not edges:
+            raise ValueError("no captured CSAVE pulses to export")
+        rate = bit_rate or self.bit_rate
+        image = edges_to_cas(edges, bit_rate=rate)
+        save_cas(image, path)
+        return image
+
+    # --------------------------------------------------------------- states
+    def save_state(self, path: str | os.PathLike[str]) -> None:
+        save_file(self.machine, path)
+
+    def load_state(self, path: str | os.PathLike[str]) -> None:
+        load_file(self.machine, path)
+        self._pressed.clear()
+        self._shift_users.clear()
+        self._shift_owned = False
