@@ -85,7 +85,11 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 
 ### 4.7 Other I/O
 
-- Line printer: capture text to a host file for v1 (no host hardware printing).
+- Line printer: capture text to a host file for v1 (no host hardware printing);
+  the Tk View menu shows the captured bytes as text and can save them.
+- Cassette-aux sound [S]: with the cassette motor OFF, `0xFC`–`0xFF` data bits
+  drive a 1-bit DAC using the Model I level table `{0:127, 1:254, 2:0, 3:127}`
+  at 11,025 Hz. The Tk View menu monitors transitions and exports 8-bit PCM WAV.
 - RS-232: bit-banged, speak to a PTY at the host — later item, stub v1 [TBD v2].
 - Real-time-clock, clock chip interrupts: None in the base Model III. Timer exclusion — none.
 
@@ -98,8 +102,8 @@ derives SHIFT from the typed character; `ui/render.py` supplies the Model I
 PPM raster cell geometry and Model III text/graphics helpers. Model III is
 drawn from the 64×16 character grid with real `graphics_rows()` squots and
 MODSEL latching (there is no separate Model III pixel framebuffer in the
-core). A terminal/`curses` frontend and a `cassette-aux` audio toggle remain
-future work.
+core). A terminal/`curses` frontend remains future work; the View menu already
+offers line-printer and cassette-aux sound panels.
 
 ## 5. Module architecture
 
@@ -125,8 +129,8 @@ tests/  assets/
 3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
 5. **Stage 4 — floppy**: COMPLETE at the hardware/synthetic-boot level (2026-11-28). WD1793 at `0xF0–0xF3`, JV1/JV3/DMK content-fingerprinted images, real-ROM boot of a clean-room synthetic DOS sector at `0x4300` and a `DIR` command. Full TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS boot remains BLOCKED pending a lawful system disk; see the Stage 4 validation section.
-6. **Stage 5 — polish**: COMPLETE for cassette containers, save states, host keys and MODSEL rendering (2026-11-28). `media/cassette_media.py` round-trips CAS/WAV at 250/500/1500 baud; `state.py` provides explicit versioned snapshots; `typing_key()` covers lowercase and shifted punctuation; `Video.screen_text_32()` renders the MODSEL latch without changing `screen_text()`. The Model I trs80gp timing cross-check is complete (`docs/trs80-model-1/trs80gp-comparison.md`), including a targeted R-register probe that replaced the +2/instruction approximation with per-M1-fetch increments and a 64-case BIT probe that settled X/Y from WZ/MEMPTR; Model III video wait states and sound/printer frontends remain open.
-7. **Stage 6 — Tkinter frontend**: COMPLETE (2026-11-28). One `tkinter` window supports both models via `ui/`; `FrontendController` is Tk-free and acceptance-tested headlessly by `tests/test_stage6_frontend.py` (real-ROM boot, typing, CSAVE→CAS/WAV→CLOAD→LIST, MODSEL and save states on both machines). Model I uses its 384×192 dot raster; Model III draws the 64×16 grid with graphics squots. A curses frontend and audio/printer panels remain open.
+6. **Stage 5 — polish**: COMPLETE for cassette containers, save states, host keys and MODSEL rendering (2026-11-28). `media/cassette_media.py` round-trips CAS/WAV at 250/500/1500 baud; `state.py` provides explicit versioned snapshots; `typing_key()` covers lowercase and shifted punctuation; `Video.screen_text_32()` renders the MODSEL latch without changing `screen_text()`. The Model I trs80gp timing cross-check is complete (`docs/trs80-model-1/trs80gp-comparison.md`), including a targeted R-register probe that replaced the +2/instruction approximation with per-M1-fetch increments and a 64-case BIT probe that settled X/Y from WZ/MEMPTR; Model III video wait states remain the timing approximation, while sound/printer panels are now available in the Tk frontend.
+7. **Stage 6 — Tkinter frontend**: COMPLETE (2026-11-28). One `tkinter` window supports both models via `ui/`; `FrontendController` is Tk-free and acceptance-tested headlessly by `tests/test_stage6_frontend.py` (real-ROM boot, typing, CSAVE→CAS/WAV→CLOAD→LIST, MODSEL, save states, printer capture and cassette-aux WAV export on both machines). Model I uses its 384×192 dot raster; Model III draws the 64×16 grid with graphics squots. A curses frontend remains open.
 
 ### Stage 3 validation (2026-11-28)
 

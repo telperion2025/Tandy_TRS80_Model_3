@@ -43,7 +43,17 @@ instruction and stamped by the machine with the end-of-instruction T
 count; INs are served with the instruction-start T.  The ROM's tape
 loops are poll-based and tolerate far more slop.  [S -- approximation
 documented, verified empirically in tests/test_stage2_cassette.py]
+
+Cassette-aux sound [S -- same 1-bit DAC law as the Model I]: with the motor
+OFF, data bits 1-0 drive the aux line instead of the tape relay.  We capture
+transitions in ``sound_events`` and 11,025 Hz 8-bit PCM in ``sound_pcm`` so
+the frontend's sound panel can monitor/export it; a motor-on edge stops the
+DAC just as it switches the port to tape.
 """
+
+CPU_HZ = 2_027_500
+DEFAULT_SAMPLE_RATE = 11_025
+PCM_LEVELS = (127, 254, 0, 127)
 
 
 class Cassette3:
@@ -69,6 +79,15 @@ class Cassette3:
         self.pending_rise = False  # delivered-but-unlatched rise hit
         self.pending_fall = False
 
+        # --- sound side: data bits with the motor OFF -------------------------
+        self.sample_rate = DEFAULT_SAMPLE_RATE
+        self.sound_level = 0
+        self.sound_events = []        # (t, level) DAC transitions
+        self.sound_pcm = bytearray()  # 8-bit unsigned samples at sample_rate
+        self._sound_flushed_t = 0
+        self._sound_roundoff = 0.0
+        self._sound_armed = False
+
     # ------------------------------------------------------------- OUT side
     def out(self, value: int) -> None:
         """Queue a raw OUT 0xFC-0xFF value for T stamping."""
@@ -82,10 +101,12 @@ class Cassette3:
             self._out_at(t, value & 0x03)
         self.pending.clear()
 
-    def motor_set(self, on: bool) -> None:
+    def motor_set(self, on: bool, t: int = 0) -> None:
         """Called by the bus when the 0xEC mode latch is written."""
         if on and not self.motor:
-            # Motor-on edge: reset the read side (xtrs trs_cassette_motor).
+            # Motor-on edge: stop the cassette-aux DAC and reset the read
+            # side (xtrs trs_cassette_motor).
+            self._sound_stop(t)
             self.motor = True
             self.writing = False
             self.flipflop = False
@@ -94,9 +115,49 @@ class Cassette3:
             self.motor = False
             self.writing = False
 
+    # ------------------------------------------------------------ sound side
+    @staticmethod
+    def pcm_level(data: int) -> int:
+        """Same 1-bit DAC law as the Model I's cassette-aux line."""
+        return PCM_LEVELS[data & 0x03]
+
+    def _sound_emit_until(self, t: int) -> None:
+        delta = t - self._sound_flushed_t
+        if delta <= 0:
+            return
+        period_us = 1_000_000.0 / self.sample_rate
+        us = delta * 1_000_000.0 / CPU_HZ - self._sound_roundoff
+        n = int(us / period_us + 0.5)
+        if n <= 0:
+            return
+        self.sound_pcm.extend(bytes([self.pcm_level(self.sound_level)]) * n)
+        self._sound_roundoff = n * period_us - us
+        self._sound_flushed_t = t
+
+    def _sound_set_level(self, t: int, data: int) -> None:
+        data &= 0x03
+        self._sound_emit_until(t)
+        if not self._sound_armed:
+            self._sound_armed = True
+            self.sound_level = data
+            return
+        if data != self.sound_level:
+            self.sound_events.append((t, data))
+            self.sound_level = data
+
+    def _sound_stop(self, t: int) -> None:
+        self._sound_emit_until(t)
+        self.sound_level = 0
+        self._sound_armed = False
+
+    def flush_sound(self, t: int) -> None:
+        """Public flush for the current T (sound panel / WAV export)."""
+        self._sound_emit_until(t)
+
     def _out_at(self, t: int, data: int) -> None:
         if not self.motor:
-            return                   # data bits with the motor off are ignored
+            self._sound_set_level(t, data)
+            return                   # motor off: data bits drive the DAC
         if data != self.last_data:
             # Level change while motor on: a WRITE half-pulse (edge-triggered
             # per xtrs transition_out).  [C]

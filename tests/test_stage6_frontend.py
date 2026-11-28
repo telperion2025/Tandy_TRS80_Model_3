@@ -14,6 +14,7 @@ round-trip it through the controller's CAS/WAV importer and verify CLOAD.
 import os
 import sys
 import tempfile
+import wave
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ui.frontend import FrontendController                  # noqa: E402
@@ -76,6 +77,50 @@ def _wait_tape(controller, seconds=20):
     return False
 
 
+def _check_peripherals(ctrl):
+    """Headless coverage for the optional printer/sound panel controller API."""
+    bus = ctrl.machine.bus
+    bus.printer_output.extend([0x41, 0x0D, 0x0A, 0x42])
+    check("printer text decodes CR/LF", ctrl.printer_text() == "A\nB",
+          repr(ctrl.printer_text()))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "printer.txt")
+        ctrl.save_printer_text(path)
+        with open(path, encoding="utf-8") as fh:
+            check("printer text saved", fh.read() == "A\nB")
+    ctrl.clear_printer()
+    check("printer capture cleared", ctrl.printer_text() == "")
+
+    ctrl.clear_sound()
+    t0 = ctrl.machine._t
+    cas = bus.cassette
+    cas.out(0)
+    cas.stamp(t0 + 200)
+    cas.out(1)
+    cas.stamp(t0 + 400)
+    cas.out(2)
+    cas.stamp(t0 + 600)
+    events = ctrl.sound_events()
+    check("cassette-aux transitions captured",
+          events == [(t0 + 400, 1), (t0 + 600, 2)], repr(events))
+    check("cassette-aux level tracked", ctrl.sound_level() == 2)
+    samples = ctrl.sound_sample_count()
+    check("cassette-aux PCM generated", samples > 0, f"{samples} samples")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "sound.wav")
+        ctrl.export_sound_wav(path)
+        with wave.open(path, "rb") as wav:
+            params = wav.getparams()
+            check("sound WAV is 8-bit mono 11,025 Hz",
+                  (params.nchannels, params.sampwidth, params.framerate)
+                  == (1, 1, 11025), repr(params))
+            check("sound WAV frame count", params.nframes == samples,
+                  f"{params.nframes}/{samples}")
+    ctrl.clear_sound()
+    check("sound capture cleared",
+          ctrl.sound_events() == [] and ctrl.sound_sample_count() == 0)
+
+
 # ---------------------------------------------------------------------------
 def test_model1():
     print("Model I frontend controller (real ROM, CAS/WAV and states):")
@@ -84,6 +129,7 @@ def test_model1():
           repr(ctrl.screen_text()[-30:]))
     ctrl.type_text("10 PRINT 9")
     check("host typing reaches BASIC", "10 PRINT 9" in ctrl.screen_text())
+    _check_peripherals(ctrl)
 
     edges = ctrl.capture_csave()
     check("CSAVE captured", len(edges) > 2000, f"{len(edges)} edges")
@@ -127,6 +173,7 @@ def test_model3():
     text = ctrl.screen_text()
     check("lowercase/quote host typing runs", 'PRINT "A"' in text and "\nA\n" in text,
           repr(text[-40:]))
+    _check_peripherals(ctrl)
 
     plain = ctrl.screen_text()
     ctrl.machine.bus.modsel = True

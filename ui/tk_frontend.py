@@ -39,6 +39,8 @@ class TRS80App(tk.Tk):
         self.interval_ms = max(1, interval_ms)
         self._running = True
         self._photo: tk.PhotoImage | None = None
+        self._printer_window = None
+        self._sound_window = None
         self.title(self.controller.status().split("  ")[0])
         self._build_menu()
         self._build_widgets()
@@ -98,6 +100,9 @@ class TRS80App(tk.Tk):
             view.add_radiobutton(label=f"Zoom {zoom}x", value=zoom,
                                  variable=self._zoom_var,
                                  command=lambda z=zoom: self._set_zoom(z))
+        view.add_separator()
+        view.add_command(label="Line printer...", command=self._open_printer)
+        view.add_command(label="Sound monitor...", command=self._open_sound)
         view.add_separator()
         view.add_command(label="Show key map", command=self._show_keys)
         menubar.add_cascade(label="View", menu=view)
@@ -249,6 +254,19 @@ class TRS80App(tk.Tk):
                                 f"Format: {result[0].format} "
                                 f"({result[1]} baud). Type CLOAD.")
 
+    def _open_printer(self) -> None:
+        if self._printer_window is not None and \
+                self._printer_window.winfo_exists():
+            self._printer_window.lift()
+            return
+        self._printer_window = PrinterWindow(self)
+
+    def _open_sound(self) -> None:
+        if self._sound_window is not None and self._sound_window.winfo_exists():
+            self._sound_window.lift()
+            return
+        self._sound_window = SoundWindow(self)
+
     def _show_keys(self) -> None:
         messagebox.showinfo(
             "TRS-80 key map",
@@ -264,6 +282,168 @@ class TRS80App(tk.Tk):
 
     def _on_close(self) -> None:
         self._running = False
+        self.destroy()
+
+
+class PrinterWindow(tk.Toplevel):
+    """Live view of bytes written to the line-printer port / alias."""
+
+    def __init__(self, app: TRS80App):
+        super().__init__(app)
+        self.app = app
+        self.title("Line printer output")
+        self.geometry("520x260")
+        self._last = None
+        self._alive = True
+
+        body = tk.Frame(self)
+        body.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+        self.text = tk.Text(body, wrap="none", height=12, state="disabled")
+        scroll = tk.Scrollbar(body, command=self.text.yview)
+        self.text.config(yscrollcommand=scroll.set)
+        self.text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        buttons = tk.Frame(self)
+        buttons.pack(fill=tk.X, padx=6, pady=(0, 6))
+        tk.Button(buttons, text="Refresh", command=self._refresh).pack(
+            side=tk.LEFT)
+        tk.Button(buttons, text="Save as...", command=self._save).pack(
+            side=tk.LEFT)
+        tk.Button(buttons, text="Clear", command=self._clear).pack(
+            side=tk.LEFT)
+        tk.Button(buttons, text="Close", command=self._close).pack(
+            side=tk.RIGHT)
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        self._refresh()
+        self.after(250, self._poll)
+
+    def _refresh(self) -> None:
+        text = self.app.controller.printer_text()
+        if text == self._last:
+            return
+        self._last = text
+        self.text.config(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", text)
+        self.text.config(state="disabled")
+
+    def _poll(self) -> None:
+        if not self._alive:
+            return
+        self._refresh()
+        self.after(250, self._poll)
+
+    def _save(self) -> None:
+        path = filedialog.asksaveasfilename(
+            master=self, title="Save printer output", defaultextension=".txt",
+            filetypes=[("Text files", "*.txt"), ("All files", "*")])
+        if path:
+            self.app.controller.save_printer_text(path)
+
+    def _clear(self) -> None:
+        self.app.controller.clear_printer()
+        self._last = None
+        self._refresh()
+
+    def _close(self) -> None:
+        self._alive = False
+        self.app._printer_window = None
+        self.destroy()
+
+
+class SoundWindow(tk.Toplevel):
+    """Oscilloscope-style monitor for the cassette-aux 1-bit DAC."""
+
+    # The DAC levels are 127/254/0/127; draw 1 high, 2 low, 0/3 centred.
+    _LEVEL_FRACTION = {0: 0.5, 1: 1.0, 2: 0.0, 3: 0.5}
+
+    def __init__(self, app: TRS80App):
+        super().__init__(app)
+        self.app = app
+        self.title("Cassette-aux sound monitor")
+        self.geometry("560x190")
+        self._alive = True
+
+        self.summary = tk.Label(self, anchor="w", font=("Menlo", 11))
+        self.summary.pack(fill=tk.X, padx=8, pady=(8, 2))
+        self.canvas = tk.Canvas(self, height=120, bg="#101010",
+                                highlightthickness=0)
+        self.canvas.pack(fill=tk.BOTH, expand=True, padx=8, pady=2)
+
+        buttons = tk.Frame(self)
+        buttons.pack(fill=tk.X, padx=8, pady=(2, 8))
+        tk.Button(buttons, text="Refresh", command=self._refresh).pack(
+            side=tk.LEFT)
+        tk.Button(buttons, text="Export WAV...", command=self._export).pack(
+            side=tk.LEFT)
+        tk.Button(buttons, text="Clear", command=self._clear).pack(
+            side=tk.LEFT)
+        tk.Button(buttons, text="Close", command=self._close).pack(
+            side=tk.RIGHT)
+        self.protocol("WM_DELETE_WINDOW", self._close)
+        self._refresh()
+        self.after(250, self._poll)
+
+    def _refresh(self) -> None:
+        events = self.app.controller.sound_events()
+        samples = self.app.controller.sound_sample_count()
+        level = self.app.controller.sound_level()
+        self.summary.config(text=(
+            f"{len(events)} transitions, {samples} PCM samples, "
+            f"level {level}, current DAC {self.app.controller.sound_level()}"))
+        canvas = self.canvas
+        canvas.delete("all")
+        width = max(canvas.winfo_width(), 100)
+        height = max(canvas.winfo_height(), 40)
+
+        def point(t, level):
+            if not events:
+                x = width / 2
+            else:
+                span = max(t1 - t0, 1)
+                x = 8 + (width - 16) * (t - t0) / span
+            frac = self._LEVEL_FRACTION.get(level & 3, 0.5)
+            return x, height - 8 - frac * (height - 16)
+
+        if not events:
+            canvas.create_line(8, height / 2, width - 8, height / 2,
+                               fill="#4cd964")
+            return
+        t0 = events[0][0]
+        t1 = max(events[-1][0], self.app.controller.machine._t)
+        pts = [point(t0, events[0][1])]
+        for t, value in events[1:]:
+            px, _ = pts[-1]
+            pts.append((px, point(t, value)[1]))
+            pts.append(point(t, value))
+        pts.append(point(t1, events[-1][1]))
+        canvas.create_line(pts, fill="#4cd964", width=2)
+
+    def _poll(self) -> None:
+        if not self._alive:
+            return
+        self._refresh()
+        self.after(250, self._poll)
+
+    def _export(self) -> None:
+        path = filedialog.asksaveasfilename(
+            master=self, title="Export cassette-aux sound",
+            defaultextension=".wav", filetypes=[("WAV files", "*.wav")])
+        if not path:
+            return
+        try:
+            self.app.controller.export_sound_wav(path)
+        except Exception as exc:
+            messagebox.showerror("Sound export failed", str(exc))
+
+    def _clear(self) -> None:
+        self.app.controller.clear_sound()
+        self._refresh()
+
+    def _close(self) -> None:
+        self._alive = False
+        self.app._sound_window = None
         self.destroy()
 
 

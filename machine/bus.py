@@ -233,7 +233,7 @@ class Model3Bus(Bus):
             self.enaltset = bool(value & 0x08)
             self.modsel = bool(value & 0x04)
             self.cas_motor = bool(value & 0x02)
-            self.cassette.motor_set(self.cas_motor)
+            self.cassette.motor_set(self.cas_motor, self.t)
         elif 0xF0 <= port <= 0xF3:
             self._fdc_write(port, value)
         elif port == 0xF4:

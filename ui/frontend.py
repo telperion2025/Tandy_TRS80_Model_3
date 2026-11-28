@@ -204,6 +204,81 @@ class FrontendController:
         return (f"{model}  T={self.machine._t:,}  motor {motor}  "
                 f"tape {tape}  {self.bit_rate} baud  MODSEL={int(self.modsel)}")
 
+    # ------------------------------------------------------ printer & sound
+    def printer_output(self) -> tuple[int, ...]:
+        """Bytes written to the line-printer port / memory alias."""
+        return tuple(getattr(self.machine.bus, "printer_output", ()))
+
+    def printer_text(self) -> str:
+        """Render captured printer bytes; CR/LF become newlines."""
+        out = []
+        data = self.printer_output()
+        i = 0
+        while i < len(data):
+            b = data[i]
+            if b == 13 and i + 1 < len(data) and data[i + 1] == 10:
+                i += 1              # collapse CR/LF into one newline
+                continue
+            if b in (10, 13):
+                out.append("\n")
+            elif 0x20 <= b <= 0x7E:
+                out.append(chr(b))
+            else:
+                out.append(f"<{b:02X}>")
+            i += 1
+        return "".join(out)
+
+    def clear_printer(self) -> None:
+        if hasattr(self.machine.bus, "printer_output"):
+            self.machine.bus.printer_output.clear()
+
+    def save_printer_text(self, path: str | os.PathLike[str]) -> None:
+        Path(path).write_text(self.printer_text(), encoding="utf-8")
+
+    def sound_events(self) -> list[tuple[int, int]]:
+        """Cassette-aux DAC transitions (T-state, level) for both models."""
+        cas = self.machine.bus.cassette
+        if hasattr(cas, "flush_sound"):
+            cas.flush_sound(self.machine._t)
+        return list(getattr(cas, "sound_events", ()))
+
+    def sound_level(self) -> int:
+        return int(getattr(self.machine.bus.cassette, "sound_level", 0))
+
+    def sound_sample_count(self) -> int:
+        cas = self.machine.bus.cassette
+        if hasattr(cas, "flush_sound"):
+            cas.flush_sound(self.machine._t)
+        return len(getattr(cas, "sound_pcm", ()))
+
+    def clear_sound(self) -> None:
+        """Reset the sound capture without disturbing cassette tape state."""
+        cas = self.machine.bus.cassette
+        if not hasattr(cas, "sound_events"):
+            return
+        cas.sound_events.clear()
+        cas.sound_pcm.clear()
+        cas.sound_level = 0
+        cas._sound_armed = False
+        cas._sound_flushed_t = max(self.machine._t,
+                                   getattr(cas, "_sound_flushed_t", 0))
+        cas._sound_roundoff = 0.0
+
+    def export_sound_wav(self, path: str | os.PathLike[str]) -> None:
+        """Write the captured cassette-aux PCM as 8-bit unsigned mono WAV."""
+        import wave
+        cas = self.machine.bus.cassette
+        if hasattr(cas, "flush_sound"):
+            cas.flush_sound(self.machine._t)
+        pcm = bytes(getattr(cas, "sound_pcm", ()))
+        if not pcm:
+            raise ValueError("no cassette-aux sound captured")
+        with wave.open(str(path), "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(1)
+            wav.setframerate(getattr(cas, "sample_rate", 11_025))
+            wav.writeframes(pcm)
+
     # -------------------------------------------------------------- cassette
     def _reset_cassette_input(self) -> None:
         cas = self.machine.bus.cassette
