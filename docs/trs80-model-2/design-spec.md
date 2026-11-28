@@ -20,6 +20,8 @@ Confidence marks per house style: **[C]** confirmed against sources,
 **[S]** stated in sources, re-verify against the Service Manual /
 Technical Reference during implementation, **[TBD]** open blocker.
 
+**ROM and disk-image policy (2026-11-29):** ROM dumps and proprietary system disks are no longer treated as legal blockers. This project is historical preservation and digital archaeology of a discontinued, 40-plus-year-old product line: ROM and system-disk images may be committed for development and testing under the repository's ROM and disk-image policy (main README) — checksum-verified, base64-wrapped, private to this repo, never publicly redistributed. Sourcing them from preservation archives (trs-80.com, the Internet Archive, emulator ROM collections) is a curation task, not an acceptance blocker.
+
 Primary sources/oracles to curate in Stage M2-0: the Model II Service
 Manual / Technical Reference (archive.org), Ira Goldklang's TRS-80 Revived
 Site (`trs-80.com` model-II pages and disassemblies), the Wikipedia/HandWiki
@@ -35,8 +37,9 @@ the Model II and is the behavioural oracle for timing/boot behaviour.
 - RAM: **32K or 64K** standard on the RAM card; architecture supports a
   bank-switched upper 32K page (up to fifteen pages, 512K theoretical)
   [C] — not enough card slots to actually populate it; banking v2 [TBD].
-- ROM: **no BIOS ROM** — only a small boot strap (ROM size and dump
-  [TBD]; ~2K expected). The BIOS is loaded from the boot floppy, so the
+- ROM: **no BIOS ROM** — only a small boot strap (size to confirm, ~2K expected; the dump is a
+  preservation artifact to source and commit base64 like the other ROMs,
+  per the policy above). The BIOS is loaded from the boot floppy, so the
   emulator's first milestone needs a bootable disk image (see Stage M2-1's
   clean-room sector approach).
 - Video: 12" monochrome composite monitor, **80×24 text** (also 40×24
@@ -93,17 +96,19 @@ against its 1981 TRM).
 
 ## 5. Implementation stages
 
-1. **M2-0 — curation**: Service Manual/TRM, boot-strap ROM dump (private to
-   repo, base64 like the others [TBD source]), clean-room font, port-tables
-   extraction, TRSDOS-II/CP/M image legality review (trs-80.com policy).
+1. **M2-0 — curation**: Service Manual/TRM, boot-strap ROM dump (sourced
+   from preservation archives and committed base64, per the policy above),
+   clean-room font, port-tables extraction, and TRSDOS-II / CP/M system-disk
+   images sourced from preservation archives (trs-80.com, archive.org),
+   checksum-verified and committed to the repo.
 2. **M2-1 — bus + boot**: port I/O, boot ROM, synthetic clean-room boot
    sector on a mixed-density 8" image (the MINIDOS method, adapted to
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
 3. **M2-2 — video/keyboard**: 80×24 render, box-drawing glyphs, keyboard
    scan protocol, Tk frontend entry `--model m2`.
-4. **M2-3 — DOS acceptance**: TRSDOS II 4.x / CP/M boot if lawful images
-   can be obtained; else synthetic DOS at the MINIDOS level remains the
-   documented acceptance floor.
+4. **M2-3 — DOS acceptance**: TRSDOS II 4.x / CP/M boot from the preserved
+   system-disk images (the synthetic clean-room sector remains a Stage M2-1
+   intermediate check, not the ceiling).
 
 ## 6. Acceptance targets
 
@@ -111,4 +116,4 @@ against its 1981 TRM).
   (boot sector prints a banner and a `DIR`-like listing of a synthetic
   file table).
 - 80×24 text and the 128–158 glyph set render correctly.
-- CP/M 2.2 (if a lawful image is sourced) boots to `A>`.
+- TRSDOS II 4.x boots from its preserved system disk; CP/M 2.2 boots to `A>`.

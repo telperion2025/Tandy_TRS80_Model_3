@@ -16,6 +16,8 @@ accuracy. The Model 4P (luggable) and 4D differences are cosmetic to us —
 the one functional 4P difference that matters: **no cassette port**
 (cassette-aux audio routes to the internal speaker in Model III mode) [C].
 
+**ROM and disk-image policy (2026-11-29):** ROM dumps and proprietary system disks are no longer treated as legal blockers. This project is historical preservation and digital archaeology of a discontinued, 40-plus-year-old product line: ROM and system-disk images may be committed for development and testing under the repository's ROM and disk-image policy (main README) — checksum-verified, base64-wrapped, private to this repo, never publicly redistributed. Sourcing them from preservation archives (trs-80.com, the Internet Archive, emulator ROM collections) is a curation task, not an acceptance blocker.
+
 Confidence marks per house style: **[C]** / **[S]** / **[TBD]**. The
 behavioural oracle for the whole model is the **TRS-80 Model 4/4P Technical
 Reference Manual** (Tandy cat. 26-2119, PDF mirrored at
@@ -35,8 +37,9 @@ emulation cross-checks.
   [C]. Banking via the memory-map register port `0x84` [S].
 - ROM: **16K banked at `0x0000–0x3FFF`**, switchable out so the full 64K
   is RAM (TRSDOS 6 does exactly this at boot) [C]. ROM contains a Model
-  III-compatible Level II BASIC plus the Model 4 bootstrap; dump needed
-  [TBD — private-to-repo policy as the other ROMs].
+  III-compatible Level II BASIC plus the Model 4 bootstrap; the dump is a
+  preservation artifact to source and commit base64 like the other ROMs,
+  per the policy below.
 - Video: **80×24** (640×192, 8×8 cells [S]) AND 64×16 Model III mode; 1K
   video RAM at `0x3C00` with a **second 1K page** [C]. Model 4 mode is
   selected through the video-mode register (port `0xEC`, bits [TBD]) and
@@ -86,7 +89,9 @@ workflow that closed the Model III Stage-1 TBDs).
 ## 5. Implementation stages
 
 1. **M4-0 — curation**: Model 4/4P TRM port-table extraction, Model 4
-   ROM dump [TBD], TRSDOS 6 / CP/M image legality review.
+   ROM dump sourced from preservation archives and committed base64, and
+   TRSDOS 6 / LS-DOS 6.3 / CP/M 3 system-disk images sourced from
+   preservation archives, checksum-verified and committed to the repo.
 2. **M4-1 — Model III-compat boot**: map register + ROM banking; real
    Model 4 ROM boots to BASIC `READY` in 64×16 mode; the **entire
    existing Model III test suite (Stages 1–5) must pass on the Model 4
@@ -94,7 +99,7 @@ workflow that closed the Model III Stage-1 TBDs).
 3. **M4-2 — 4 MHz + 80×24 + banking**: video-mode register, second VRAM
    page, 80-column render, 128K bank tests (LDOS 6 `MEMORY`-style probe).
 4. **M4-3 — WD1770 floppy**: synthetic-disk boot through the real ROM
-   (MINIDOS method), then TRSDOS 6 / LS-DOS 6.3 boot [TBD lawful image].
+   (MINIDOS method), then TRSDOS 6 / LS-DOS 6.3 boot from the preserved system-disk image.
 5. **M4-4 — CP/M**: CP/M 3 boots to `A>`; Montezuma CP/M 2.2 optional.
 
 ## 6. Acceptance targets
@@ -102,7 +107,6 @@ workflow that closed the Model III Stage-1 TBDs).
 - Real Model 4 ROM boots to READY and passes the existing Model III
   BASIC regression suite unmodified.
 - 80×24 text mode via the video-mode register renders correctly.
-- TRSDOS 6 / LS-DOS 6.3 boots from a lawful image (ROM mapped out,
-  80×24 active) — or the synthetic-DOS floor if images stay [TBD].
-- CP/M 3.0 boots to `A>` and runs a simple .COM (e.g. the ZEXDOC
+- TRSDOS 6 / LS-DOS 6.3 boots from the preserved system-disk image
+  (ROM mapped out, 80×24 active).- CP/M 3.0 boots to `A>` and runs a simple .COM (e.g. the ZEXDOC
   harness, reusing this repo's CP/M ZEX runner).
