@@ -308,6 +308,30 @@ for _ in range(5):
 check("ADD HL,rp clears N", c.f & F_N, 0)
 check("ADD HL,rp result", c.get_hl(), 0x1234)
 
+# Stage 4 regression: the Model III ROM's disk loader copies the boot sector
+# with two INI instructions per loop (0x34F7). INI previously called a
+# nonexistent get_c() when computing its undocumented flags, so the whole
+# floppy boot crashed on the first data byte.
+class _PortBus(Bus):
+    def __init__(self):
+        super().__init__()
+        self.last_port = None
+
+    def port_in(self, port):
+        self.last_port = port & 0xFF   # Z80 I/O uses the low port byte
+        return 0x5A
+
+
+c = Z80(_PortBus())
+c.b, c.c = 0x00, 0xF0
+c.set_hl(0x8100)
+load(c, 0x8200, [0xED, 0xA2])                                  # INI
+c.step()
+check("INI reads port C", c.bus.last_port, 0xF0)
+check("INI writes (HL)", c.bus.read(0x8100), 0x5A)
+check("INI decrements B", c.b, 0xFF)
+check("INI advances HL", c.get_hl(), 0x8101)
+
 # ----------------------------------------------------------------------------
 # Interrupts: EI delay, IM1 vector, HALT wake
 # ----------------------------------------------------------------------------

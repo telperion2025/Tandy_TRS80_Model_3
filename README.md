@@ -15,8 +15,8 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   register-copy semantics; undocumented IXH/IXL/IYH/IYL halves, SLL, and
   `OUT (C),0`; IM0/1/2 and NMI, with a two-stage EI-delay model; X/Y flag
   copying in the 8-bit ALU, rotates, and BIT; R sticky bit 7.
-- `tests/test_z80_core.py` — smoke suite (all pass) plus 11 regression
-  checks from the 2026-11-27 review.
+- `tests/test_z80_core.py` — smoke suite (all pass) plus regression
+  checks from the 2026-11-27 review and the Stage 4 `INI` boot-path fix.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 
@@ -42,9 +42,9 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
 - `machine/bus.py` — memory map (14 K ROM, keyboard strobe 0x3800-0x3BFF,
   VRAM 0x3C00-0x3FFF, 48 K RAM), I/O ports 0xE0-0xFF. Interrupt status
   port 0xE0 reads are **active low** (proved by the ROM's POLL dispatcher
-  at 0x35C2, which branches on clear bits; idle bus reads 0xFF). FDC is
-  stubbed as a floating bus (0xFF) so the cold-boot probe at 0x3492 falls
-  through to `Cass?` exactly as a diskless machine does.
+  at 0x35C2, which branches on clear bits; idle bus reads 0xFF). With no
+  FDC fitted the disk window floats high (0xFF), so the cold-boot probe at
+  0x3492 falls through to `Cass?` exactly as a diskless machine does.
 - `machine/video.py` — 64x16 text model, `screen_text()` for tests.
 - `machine/keyboard.py` — 8x8 matrix with ghost-key synthesis; pressed
   keys read back as **set bits**, verified against the ROM scan decode
@@ -75,6 +75,42 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   pair, 2/3 middle, 4/5 bottom; `0x80` blank, `0xBF` all lit). The text
   view still blanks graphics bytes so the blinking cursor does not break
   Stage 1's `READY\n>` assertion.
+
+**Stage 4 (floppy / disk boot): COMPLETE at the hardware and synthetic-boot
+level; full proprietary DOS boot BLOCKED.**
+
+- `machine/fdc.py` — WD1793 registers at `0xF0-0xF3` (status/command, track,
+  sector, data): Type I restore/seek/step, Type II sector read/write, Type III
+  address/track read and track write, and Type IV force interrupt. Type I
+  status reports TRACK ZERO/INDEX; Type II/III report DRQ, lost data, CRC,
+  record-not-found and deleted DAM. DRQ/INTRQ follow the byte transfers and
+  commands are timed from a 1 MHz FDC clock derived from CPU T-states.
+- `machine/disk.py` — JV1 and DMK reuse the Model I parsers; JV3 adds the
+  2901 three-byte header block, per-sector density/side/DAM/size flags and
+  write-back. `load_image()` **fingerprints the bytes first** because `.DSK`
+  is a generic extension that may hold JV1, JV3 or DMK.
+- `machine/bus.py` / `machine/model3.py` — `Model3(rom, fdc=True)` or
+  `model.mount_disk(drive, image)` opts in the controller; `0xF4` carries
+  density/side/drive select, `0xE4` carries the active-low NMI status and
+  INTRQ mask, and `bus.tick(ts)` advances the FDC between instructions.
+  The default remains diskless: no controller, `0xF0-0xF3` read `0xFF`,
+  unchanged `Cass?` boot.
+- `machine/minidos.py` — a clean-room 256-byte synthetic boot sector in
+  track 0 sector 1 of a double-density JV3 disk. It is **not** TRSDOS,
+  LDOS, NEWDOS or DOSPLUS code: it prints a banner, accepts `DIR` from the
+  real keyboard matrix and prints a synthetic listing. The real Rev C ROM
+  performs the disk probe, restores drive 0 in MFM, waits for index pulses,
+  copies the sector into `0x4300` with two `INI`s per loop, rewinds the NMI
+  vector at `0x4049` to `RETN` and jumps to the loaded sector. [C]
+- `tests/test_stage4_floppy.py` — diskless regression, .DSK fingerprinting,
+  JV3 write-back/format (data + deleted DAM), WD1793 register/status/NMI
+  checks (Step, Write Track, DRQ watchdog, motor timeout, E4 latch), and
+  the end-to-end real-ROM boot → `MINIDOS` → `DIR` acceptance test.
+  `python3 -m tests.test_stage4_floppy`
+- **DOS boot blocker**: no lawful TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 /
+  DOSPLUS system disk is shipped here. Disassemblies and format docs were
+  used as behavioural references only — no proprietary DOS code or media
+  was copied. Full DOS `DIR`/`COPY` validation remains open.
 
 ## Model I (1977) extension
 
@@ -193,9 +229,10 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   passes OK so far); a full pass takes hours in pure Python — use the
   checkpoints.
 - Documented approximations to settle against external trs80gp golden traces:
-  R +2/instruction, `BIT (HL)` Y/X from the tested byte, INI/OUTI N-flag
-  quirk. The M1-4 golden log is a deterministic *internal* baseline; the
-  trs80gp trace adapter/comparison is still pending.
+  R +2/instruction and `BIT (HL)` Y/X from the tested byte. The INI/IND and
+  OUTI/OUTD undocumented flags are now settled (N = bit 7 of the I/O byte,
+  PV = parity of the low-three-bit sum XOR B). The M1-4 golden log is a
+  deterministic *internal* baseline; trs80gp trace comparison is pending.
 - Video wait states remain a flat +6 T penalty on the Model III; exact
   M-cycle alignment is still deferred (Model I has no video wait states).
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path),
@@ -207,12 +244,12 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   .cas/.wav container import-export, Level I CLOAD round trip,
   BREAK-at-READY ROM behaviour end-to-end.
 
-Next: Model III Stage 4 (WD1793, JV1/DMK, TRSDOS/LDOS/NEWDOS boot). That
-needs a lawful system disk image; the Model I TRSDOS 2.3 path has the same
-blocker (no disk image or EI boot ROM in `roms/`). Then Stage 5 polish:
-MODSEL, save states, `.cas`/`.wav` containers and fuller host-key coverage
-for lowercase/punctuation on both machines, plus external trs80gp trace
-comparison for the timing approximations.
+Next: Stage 5 polish — MODSEL/save states, `.cas`/`.wav` containers and
+fuller host-key coverage for lowercase/punctuation on both machines, plus
+external trs80gp trace comparison for the timing approximations. Floppy
+hardware is in place, but real TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS boot
+validation (on both machines) still needs a lawful system disk image; the
+Model I TRSDOS 2.3 path also lacks an EI boot ROM.
 
 ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
 `roms/model1_level2.rom.b64` are private to this repo; they are for use

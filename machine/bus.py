@@ -12,18 +12,22 @@ Implements the map from docs/trs80-model-3/port-tables.md (TRM p. 14 ff.):
 I/O ports 0xE0/0xE4/0xE8-0xEB/0xEC/0xF0-0xF4/0xF8/0xFF per the port table.
 There is no port 0xFE on the Model III.
 
-Stage 1 scope (honest): RS-232, FDC and cassette are stubs that return sane
-idle values; they get real logic in Stages 2/4.  The interrupt latches and
-mask register are real because the ROM's boot-time keyboard polling and the
-RTC-driven clock depend on them.  [C] marks confidence per house convention.
+Cassette (Stage 2) and the optional WD1793 (Stage 4) are real; RS-232 is
+still an idle stub.  With no FDC fitted the 0xF0-0xF3 window floats high so
+the ROM's cold-boot probe falls through to `Cass?` exactly as on a diskless
+machine.  The interrupt latches and mask registers are real because the ROM's
+keyboard polling, RTC clock and disk loader depend on them.  [C] marks
+confidence per house convention.
 """
 from z80 import Bus
+from machine.fdc import WD1793
 
 
 class Model3Bus(Bus):
     """The Model III address space, separate from the CPU core."""
 
-    def __init__(self, rom: bytes, ram_size: int = 0xC000):
+    def __init__(self, rom: bytes, ram_size: int = 0xC000,
+                 fdc: bool = False):
         # 14K ROM image, already the verified Rev C binary.
         assert len(rom) == 0x3800, "Model III ROM must be exactly 14K"
         self.rom = rom
@@ -42,7 +46,8 @@ class Model3Bus(Bus):
 
         # --- NMI state (port 0xE4) -----------------------------------------
         self.nmi_mask = 0x00          # bit 7 ENINTRQ, bit 6 ENDRQ
-        self.motor_timeout = False    # FDC watchdog; Stage 4 wires the FDC
+        self.nmi_pending = False      # one-shot edge captured for the CPU
+        self.motor_timeout = False    # FDC watchdog, also reported on E4
         self.front_panel_reset = False
 
         # --- machine-mode latch (port 0xEC write, mirrored in 0xFF reads) --
@@ -70,9 +75,11 @@ class Model3Bus(Bus):
         self.cas_out = 0
         self.t = 0                      # T-state clock, stamped by Model3.step
 
-        # --- FDC (WD1793) stub ------------------------------------------------
-        # Status register power-on state: type I idle = 0x00 ready.
-        self.fdc = None               # Stage 4 object
+        # --- FDC (WD1793) ----------------------------------------------------
+        # Diskless is the default.  Creating the bus with fdc=True (or
+        # explicitly mounting a disk) installs the controller; with no FDC
+        # fitted the 0xF0-0xF3 window keeps floating high for the ROM probe.
+        self.fdc = WD1793(self) if fdc else None
 
         # --- RTC --------------------------------------------------------------
         # Set by Model3.tick_rtc(); read as status bit 2 of port 0xE0,
@@ -201,7 +208,14 @@ class Model3Bus(Bus):
             self.irq_mask = value
             self._update_irq()
         elif port == 0xE4:
-            self.nmi_mask = value       # Stage 4 wires FDC -> NMI
+            # WRNMIMASKREG*: bit 7 enables FDC INTRQ -> NMI, bit 6 enables
+            # the motor-timeout source.  Writing clears the pending edge
+            # before re-latching a currently asserted source.
+            self.nmi_mask = value
+            self.nmi_pending = False
+            if ((value & 0x80 and self.fdc and self.fdc.intrq) or
+                    (value & 0x40 and self.motor_timeout)):
+                self.nmi_pending = True
         elif port == 0xE8:
             pass                       # UART master reset [S]
         elif port == 0xE9:
@@ -223,7 +237,8 @@ class Model3Bus(Bus):
         elif 0xF0 <= port <= 0xF3:
             self._fdc_write(port, value)
         elif port == 0xF4:
-            pass                        # DRVSEL: Stage 4
+            if self.fdc:
+                self.fdc.select(value)
         elif port == 0xF8:
             self.printer_output.append(value)
         elif 0xFC <= port <= 0xFF:
@@ -264,6 +279,39 @@ class Model3Bus(Bus):
     def _fdc_write(self, port, value):
         if self.fdc:
             self.fdc.write(port - 0xF0, value)
+
+    # ------------------------------------------------------- Stage 4 wiring
+    def attach_fdc(self) -> WD1793:
+        """Install the optional WD1793; a bare machine stays diskless."""
+        if self.fdc is None:
+            self.fdc = WD1793(self)
+        return self.fdc
+
+    def mount_disk(self, drive: int, image) -> None:
+        """Mount a :class:`machine.disk.FloppyImage` (installs FDC if needed)."""
+        self.attach_fdc().attach(drive, image)
+
+    def fdc_intrq(self) -> None:
+        """Called by the FDC on a low-to-high INTRQ edge."""
+        if self.nmi_mask & 0x80:
+            self.nmi_pending = True
+
+    def fdc_motor_timeout(self) -> None:
+        """Called by the FDC when the drive motor-watchdog expires."""
+        self.motor_timeout = True
+        if self.nmi_mask & 0x40:
+            self.nmi_pending = True
+
+    def take_nmi(self) -> bool:
+        """Consume one edge for the CPU; NMI is one-shot, not a level."""
+        pending = self.nmi_pending
+        self.nmi_pending = False
+        return pending
+
+    def tick(self, tstates: int) -> None:
+        """Advance optional disk hardware by the instruction's T-states."""
+        if self.fdc is not None:
+            self.fdc.tick(tstates)
 
     def _update_irq(self):
         """Recompute irq_status from sources.  The mask register only gates

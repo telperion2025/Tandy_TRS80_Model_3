@@ -1060,11 +1060,16 @@ class Z80:
             # Undocumented flags of INI: N := bit 7 of input; S/Z/PV reflect
             # the decremented B in a peculiar (K-style) way. Standard EXX
             # docs only promise N=1, C preserved. We set N and leave it.
-            v2 = (v + ((c.get_c() + (1 if inc else -1)) & 0xFF)) & 0xFF
+            v2 = (v + ((c.c + (1 if inc else -1)) & 0xFF)) & 0xFF
             f = c.f & F_C
-            f |= F_N
+            # Undocumented Z80: N = bit 7 of the I/O byte and PV = parity of
+            # ((v2 & 7) ^ B); S/Z/Y/X come from decremented B.  [C]
+            if v & 0x80:
+                f |= F_N
             if v2 < v:
-                f |= F_H | F_PV
+                f |= F_H
+            if c._parity8[(v2 ^ c.b) & 0x07]:
+                f |= F_PV
             f |= (((v2 & 0x08) and F_Y or 0) | ((v2 & 0x02) and F_X or 0))
             f |= c._szxy(c.b) & (F_S | F_Z)
             c.f = f
@@ -1078,9 +1083,13 @@ class Z80:
             c.bus.port_out(c.get_bc(), v)
             v2 = (v + c.l) & 0xFF
             f = c.f & F_C
-            f |= F_N
+            # OUTI/OUTD use the same undocumented rule with the L register.
+            if v & 0x80:
+                f |= F_N
             if v2 < v:
-                f |= F_H | F_PV
+                f |= F_H
+            if c._parity8[(v2 ^ c.b) & 0x07]:
+                f |= F_PV
             f |= (((v2 & 0x08) and F_Y or 0) | ((v2 & 0x02) and F_X or 0))
             f |= c._szxy(c.b) & (F_S | F_Z)
             c.f = f

@@ -116,9 +116,10 @@ strong inference, hardware confirmation pending.
    the lines float high. The rest of ROM C `0x37EA–0x37FF` reads as normal
    ROM bytes (the `Cass?` message lives at `0x37F6`), *not* as RAM.
 
-4. **FDC stub reads `0xFF` (floating bus)** [C]. With no WD1793 attached,
-   the cold-boot probe at `0x3492` (`in a,(F0h) / inc a / jp z,CASMSG`)
+4. **With no FDC fitted, `0xF0–0xF3` read `0xFF` (floating bus)** [C]. The
+   cold-boot probe at `0x3492` (`in a,(F0h) / inc a / jp z,CASMSG`) then
    falls through to the `Cass?` prompt, exactly as a diskless machine.
+   Stage 4 fits the WD1793 only when requested; see below.
 
 ## Stage 2 hardware corrections: cassette ports (verified 2026-11-27)
 
@@ -188,3 +189,61 @@ MDL3LEV2.Z80, byte-identical to our ROM). [C] throughout.
     requires also serves the polled 500-baud read unchanged -- the same
     Cassette3 object handles both. Verified with the full CSAVE → decode
     → CLOAD round trip at 500 baud (`tests/test_stage2_cassette.py slow`).
+
+## Stage 4 hardware corrections: FDC and NMI (verified 2026-11-28)
+
+Findings from the real Rev C ROM boot into a synthetic JV3 disk
+(`machine/fdc.py`, `machine/disk.py`, `machine/minidos.py`,
+`tests/test_stage4_floppy.py`). [C] = confirmed by ROM disassembly plus
+emulator run; [S] = strong inference from the WD1793 data sheet/format docs.
+
+13. **Disk hardware is opt-in** [C]. `Model3(rom, fdc=True)` or
+    `mount_disk(drive, image)` fits the controller. With no controller the
+    FDC window floats high as above; the Stage 1/2/3 boot path is unchanged.
+
+14. **FDC clock and status law** [C/S]. The 1 MHz FDC clock is advanced by
+    `tstates / 2.0275` from `Model3.step()`. Type I status bit 2 is TRACK
+    ZERO and bit 1 is INDEX; for Type II/III bit 2 is LOST DATA and bit 1 is
+    DRQ. The post-boot read checks `status & 0x1C == 0` precisely because
+    those meanings change.
+
+15. **INTRQ → NMI is a one-shot edge** [C]. Writing `0xE4` bit 7 enables the
+    FDC source; a low-to-high INTRQ edge latches `nmi_pending`, which the
+    scheduler consumes before the next instruction. Reading `0xF0`
+    acknowledges INTRQ, so `0xE4` bit 7 then reads 1 again (active low).
+    Writing `0xE4` first clears any stale pending edge, then re-latches one
+    only if an enabled source is still asserted. Bit 6 enables the FDC
+    motor-timeout source; the FDC watchdog now drives it and reports it on
+    the active-low `0xE4` read.
+
+16. **Boot-sector law** [C]. The ROM selects drive 0/MFM with `0xF4 = 0x81`,
+    issues Restore (`0x0B`), waits five index pulses, sets the `0x4049`
+    vector to `JP 0x3502`, enables the NMI with `0xE4 = 0x80`, sets sector
+    register 1 and issues `0x80` Read Sector. The two `INI`s per loop at
+    `0x34F7` need the Z80 `C` register (core bug fixed in Stage 4). The
+    completion handler rewinds `0x4049` to `RETN`, reads `0xF0` to ack, then
+    jumps to `0x4300`.
+
+17. **JV3 is the native double-density container** [S]. `.DSK` alone is not
+    a format: JV1, JV3 and DMK are distinguished by their bytes. JV3 has
+    2901 three-byte headers (`track`, `sector`, `flags`) and a writeprot
+    byte at `0x8703`; flag bits give density (`0x80`), DAM (`0x60`), side
+    (`0x10`), CRC error (`0x08`) and IBM size code (`0x03`). Data blocks are
+    packed after `0x8704` in physical sector order and may end after the
+    last used sector. Formatting rebuilds the file (offsets shift), and the
+    fingerprint validates every header instead of a sparse sample.
+    Synthetic media only: no DOS image is shipped.
+
+18. **Command bits and byte-time watchdog** [C per WD1793 data sheet]. Type II
+    decodes `m` (multiple records), `S`/`C` (side compare) and `E` (15 ms
+    settle); Type III uses `E` only, and Type IV bit 3 is the immediate-
+    interrupt flag, not the Type I head-load bit. A Write Track stream is
+    committed when Force Interrupt terminates it. DRQ must be serviced
+    within 1024 FDC cycles or LOST DATA is latched. Type I INDEX is gated on
+    a spinning motor, and an FM `0xFA` sector reports deleted DAM.
+
+19. **INI/IND and OUTI/OUTD flags** [C]. The boot loader's `INI` pair at
+    `0x34F7` needs `C` as the port low byte; its undocumented flags are now
+    `N = bit 7` of the transferred byte and `PV = parity((sum & 7) ^ B)`,
+    with S/Z/Y/X from decremented B. This replaces the earlier always-N
+    approximation and keeps the real-ROM boot path intact.

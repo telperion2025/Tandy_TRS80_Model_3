@@ -15,9 +15,12 @@ CPU in WAIT for up to ~6 T unless BLANK*; exact M-cycle-blank alignment
 is deferred to the golden-log pass in Stage 2.  [S]
 
 Usage:
-    m = Model3(rom_bytes)
+    m = Model3(rom_bytes)                 # diskless by default
     m.run_frames(5)
     print(m.video.screen_text())
+
+    m = Model3(rom_bytes, fdc=True)       # optional Stage 4 disk hardware
+    m.mount_disk(0, image)
 """
 import os
 import sys
@@ -39,8 +42,9 @@ VIDEO_WAIT_TS = 6           # flat penalty per VRAM access (see above)
 class Model3:
     """A complete bootable Model III (48K, 50 Hz)."""
 
-    def __init__(self, rom: bytes, ram_size: int = 0xC000):
-        self.bus = Model3Bus(rom, ram_size)
+    def __init__(self, rom: bytes, ram_size: int = 0xC000,
+                 fdc: bool = False):
+        self.bus = Model3Bus(rom, ram_size, fdc=fdc)
         self.keyboard = Keyboard()
         self.bus.keyboard = self.keyboard
         self.video = Video(self.bus)
@@ -52,6 +56,15 @@ class Model3:
         self._t = 0                  # T-states since power-on
         self._next_rtc = T_PER_RTC
         self._vram_waits = 0         # charged but not applied (see note)
+
+    # ------------------------------------------------------- Stage 4 wiring
+    def attach_fdc(self):
+        """Fit the optional WD1793.  A bare Model3 stays diskless."""
+        return self.bus.attach_fdc()
+
+    def mount_disk(self, drive: int, image) -> None:
+        """Mount a :class:`machine.disk.FloppyImage` (installs the FDC)."""
+        self.bus.mount_disk(drive, image)
 
     # ------------------------------------------------------------ stepping
     def step(self) -> int:
@@ -68,6 +81,11 @@ class Model3:
         # The INT line asserts when a latched source is enabled in the mask.
         irq = self.bus.irq_status & self.bus.irq_mask
         self.cpu.int_line = bool(irq & 0xFF)
+        # FDC INTRQ is edge-triggered into NMI once port E4 bit 7 is set.
+        # Consume the edge before the instruction so the core can vector
+        # through 0x0066 on this boundary, exactly as the ROM's boot loader
+        # expects after its final DRQ at 0x34F7.  [C]
+        self.cpu.nmi_line = self.bus.take_nmi()
         # Cassette port timing: IN 0xFF uses the instruction-start T;
         # OUT data values are queued by the core during the step and
         # stamped below with the end-of-instruction T (same scheme as
@@ -76,6 +94,7 @@ class Model3:
         ts = self.cpu.step()
         self._t += ts
         self.bus.cassette.stamp(self._t)
+        self.bus.tick(ts)
         return ts
 
     def run_tstates(self, tstates: int) -> None:

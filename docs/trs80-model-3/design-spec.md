@@ -76,11 +76,12 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 - Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor controlled by CASMOTORON (port `0xEC` bit 1, relay); BASIC reads the tape through port `0xFF` (bit 7 = 500 baud, bit 0 = 1500 baud) [C].
 - Leader/sync/header/block layouts documented in `reference-data.md`: 500-baud leader = 255 zero bytes + sync `0xA5`; 1500-baud = 256 × `0x55` + sync `0x7F`; BASIC/SYSTEM/EDTASM/Level-I block structures defined [CLOSED].
 
-### 4.6 Floppy (`floppy.py`)
+### 4.6 Floppy (`machine/fdc.py`, `machine/disk.py`)
 
-- Disk controller is a **WD1793** at ports `0xF0–0xF3` (command/status, track, sector, data) with drive/density control at `0xF4`, plus NMI routing via port `0xE4` (INTRQ bit 7, Motor Time Out bit 6). Clock 1 MHz; a hardware watchdog caps DRQ wait states at 1024 µs [C].
-- Events: single-density FM encoding, 35 tracks × 10 sectors × 256 bytes; sector reads/writes, plus track stepping. Needed v2 minimum: sector-level access; a later DMK-style flux image can be added if disk-copy protection matters.
-- Image formats at the host boundary: `JV1` (Model I/III SS DOS order), `JV3`, and `DMK` [C].
+- Disk controller is a **WD1793** at ports `0xF0–0xF3` (command/status, track, sector, data) with drive/density/side control at `0xF4`, plus edge-triggered NMI routing via port `0xE4` (INTRQ bit 7 enable/status, Motor Time Out bit 6). Clock 1 MHz, derived from CPU T-states with `TS_PER_CYCLE = 2.0275`; a hardware watchdog caps DRQ wait states at 1024 µs [C].
+- Type I–IV commands are implemented: restore/seek/step with TRACK ZERO and INDEX status; sector read/write with DRQ, deleted DAM and CRC/error status; Read Address / Read Track / Write Track; Force Interrupt. Sector access is logical, with per-image interleave preserved from JV1/JV3/DMK headers.
+- Image formats at the host boundary: `JV1` (Model I/III SS DOS order), `JV3` (2901 three-byte header block; per-sector density/side/DAM/size; data packed after the writeprot byte), and `DMK` [C]. `.DSK` is generic — `load_image()` fingerprints the content before choosing a parser.
+- Fitting disk hardware is opt-in (`Model3(rom, fdc=True)` or `mount_disk()`). The diskless default keeps `0xF0–0xF3` floating at `0xFF`, which is what makes the ROM's `0x3492` probe jump to `Cass?`.
 
 ### 4.7 Other I/O
 
@@ -113,7 +114,7 @@ tests/  assets/
 2. **Stage 1 — memory/ROM/video/keyboard**: COMPLETE. Real Rev C ROM boots to `READY`; line editor, `CLS`, `PRINT 9` and the interrupt-driven key scan work.
 3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
-5. **Stage 4 — floppy**: NOT STARTED. WD1793 at `0xF0–0xF3`, JV1/DMK images, TRSDOS 1.3 boot, `DIR`, `COPY`; then LDOS 5.3, NEWDOS/80.
+5. **Stage 4 — floppy**: COMPLETE at the hardware/synthetic-boot level (2026-11-28). WD1793 at `0xF0–0xF3`, JV1/JV3/DMK content-fingerprinted images, real-ROM boot of a clean-room synthetic DOS sector at `0x4300` and a `DIR` command. Full TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS boot remains BLOCKED pending a lawful system disk; see the Stage 4 validation section.
 6. **Stage 5 — polish**: NOT STARTED. Sound via aux line, printer buffer, UI wrapper, save states, pixel framebuffer and MODSEL rendering.
 
 ### Stage 3 validation (2026-11-28)
@@ -136,6 +137,33 @@ BASIC interpreter (no Python reimplementation of the language):
 `screen_text()` deliberately keeps graphics bytes blank so the Stage 1
 tests still see a clean `READY\n>` prompt; the Stage 3 graphics check reads
 video RAM and `graphics_rows()` instead. All seven test modules pass.
+
+### Stage 4 validation (2026-11-28)
+
+`tests/test_stage4_floppy.py` boots the **real Rev C ROM** with an opt-in
+WD1793 and a synthetic double-density JV3 disk built by `machine/minidos.py`:
+
+- diskless default unchanged: no FDC, `0xF0–0xF3` all `0xFF`, boot reaches
+  `Cass?`;
+- image fingerprinting: JV1, JV3 and DMK are all named `.DSK` but are
+  identified from their bytes, and JV3 write-back preserves data and the
+  deleted DAM flag;
+- register level: drive select/density at `0xF4`, restore and Step/Step In/
+  Step Out with the track-update flag, INDEX/TRACK ZERO status, sector read
+  into DRQ bytes, INTRQ after the last byte, active-low `0xE4` read, and a
+  one-shot NMI edge consumed by the CPU; write sector, deleted-DAM write,
+  Write Track/format terminated by Force Interrupt, the DRQ byte-time
+  watchdog, and the `0xE4` motor-timeout source are checked too;
+- end to end: the ROM restores drive 0 in MFM (`0xF4 = 0x81`), waits for
+  index pulses, reads track 0 sector 1 into `0x4300` with two `INI`s per
+  loop, installs `RETN` at the `0x4049` NMI vector and jumps to the sector;
+  the clean-room boot sector prints `MINIDOS`, prompts and answers `DIR`
+  through the real keyboard matrix.
+
+The boot sector is original code assembled by `machine/minidos.py`, not a
+copy of TRSDOS/LDOS/DOSPLUS. ROM and DOS disassemblies are behavioural
+references only; no proprietary DOS image or boot ROM is shipped. Full DOS
+`DIR`/`COPY` acceptance requires a lawful system disk and is still [TBD].
 
 ## 7. Reference docs and remaining open items
 
