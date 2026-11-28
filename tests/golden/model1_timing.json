@@ -1,0 +1,290 @@
+{
+  "cpu_hz": 1774080,
+  "note": "Deterministic emulator baseline; ready for trs80gp bus-trace mapping.",
+  "runs": {
+    "level1": {
+      "cassette_writes": [],
+      "keys": [
+        {
+          "action": "down",
+          "bit": 1,
+          "name": "P",
+          "row": 2,
+          "t": 50737
+        },
+        {
+          "action": "up",
+          "bit": 1,
+          "name": "P",
+          "row": 2,
+          "t": 139472
+        },
+        {
+          "action": "down",
+          "bit": 4,
+          "name": "R",
+          "row": 2,
+          "t": 198611
+        },
+        {
+          "action": "up",
+          "bit": 4,
+          "name": "R",
+          "row": 2,
+          "t": 287328
+        },
+        {
+          "action": "down",
+          "bit": 2,
+          "name": "I",
+          "row": 1,
+          "t": 346467
+        },
+        {
+          "action": "up",
+          "bit": 2,
+          "name": "I",
+          "row": 1,
+          "t": 435182
+        },
+        {
+          "action": "down",
+          "bit": 64,
+          "name": "N",
+          "row": 1,
+          "t": 494321
+        },
+        {
+          "action": "up",
+          "bit": 64,
+          "name": "N",
+          "row": 1,
+          "t": 583040
+        },
+        {
+          "action": "down",
+          "bit": 16,
+          "name": "T",
+          "row": 2,
+          "t": 642179
+        },
+        {
+          "action": "up",
+          "bit": 16,
+          "name": "T",
+          "row": 2,
+          "t": 730915
+        },
+        {
+          "action": "down",
+          "bit": 128,
+          "name": "SPACE",
+          "row": 6,
+          "t": 790054
+        },
+        {
+          "action": "up",
+          "bit": 128,
+          "name": "SPACE",
+          "row": 6,
+          "t": 878793
+        },
+        {
+          "action": "down",
+          "bit": 2,
+          "name": "9",
+          "row": 5,
+          "t": 937932
+        },
+        {
+          "action": "up",
+          "bit": 2,
+          "name": "9",
+          "row": 5,
+          "t": 1026645
+        },
+        {
+          "action": "down",
+          "bit": 1,
+          "name": "ENTER",
+          "row": 6,
+          "t": 1085784
+        },
+        {
+          "action": "up",
+          "bit": 1,
+          "name": "ENTER",
+          "row": 6,
+          "t": 1144930
+        }
+      ],
+      "milestones": {
+        "print9": 1204079,
+        "print9_ready": 1204079,
+        "ready": 50737
+      },
+      "screen": [
+        "",
+        "READY",
+        ">PRINT 9",
+        " 9",
+        "",
+        "READY",
+        ">_"
+      ],
+      "sound_events": [],
+      "sound_samples": 7483,
+      "t_end": 1204079
+    },
+    "level2": {
+      "cassette_writes": [],
+      "keys": [
+        {
+          "action": "down",
+          "bit": 1,
+          "name": "ENTER",
+          "row": 6,
+          "t": 204064
+        },
+        {
+          "action": "up",
+          "bit": 1,
+          "name": "ENTER",
+          "row": 6,
+          "t": 292770
+        },
+        {
+          "action": "down",
+          "bit": 1,
+          "name": "P",
+          "row": 2,
+          "t": 1433764
+        },
+        {
+          "action": "up",
+          "bit": 1,
+          "name": "P",
+          "row": 2,
+          "t": 1522477
+        },
+        {
+          "action": "down",
+          "bit": 4,
+          "name": "R",
+          "row": 2,
+          "t": 1581618
+        },
+        {
+          "action": "up",
+          "bit": 4,
+          "name": "R",
+          "row": 2,
+          "t": 1670330
+        },
+        {
+          "action": "down",
+          "bit": 2,
+          "name": "I",
+          "row": 1,
+          "t": 1729473
+        },
+        {
+          "action": "up",
+          "bit": 2,
+          "name": "I",
+          "row": 1,
+          "t": 1818190
+        },
+        {
+          "action": "down",
+          "bit": 64,
+          "name": "N",
+          "row": 1,
+          "t": 1877326
+        },
+        {
+          "action": "up",
+          "bit": 64,
+          "name": "N",
+          "row": 1,
+          "t": 1966043
+        },
+        {
+          "action": "down",
+          "bit": 16,
+          "name": "T",
+          "row": 2,
+          "t": 2025180
+        },
+        {
+          "action": "up",
+          "bit": 16,
+          "name": "T",
+          "row": 2,
+          "t": 2113906
+        },
+        {
+          "action": "down",
+          "bit": 128,
+          "name": "SPACE",
+          "row": 6,
+          "t": 2173045
+        },
+        {
+          "action": "up",
+          "bit": 128,
+          "name": "SPACE",
+          "row": 6,
+          "t": 2261759
+        },
+        {
+          "action": "down",
+          "bit": 2,
+          "name": "9",
+          "row": 5,
+          "t": 2320907
+        },
+        {
+          "action": "up",
+          "bit": 2,
+          "name": "9",
+          "row": 5,
+          "t": 2409619
+        },
+        {
+          "action": "down",
+          "bit": 1,
+          "name": "ENTER",
+          "row": 6,
+          "t": 2468763
+        },
+        {
+          "action": "up",
+          "bit": 1,
+          "name": "ENTER",
+          "row": 6,
+          "t": 2527908
+        }
+      ],
+      "milestones": {
+        "mem_size": 204064,
+        "print9": 2587046,
+        "print9_ready": 2635230,
+        "ready": 1433764
+      },
+      "screen": [
+        "MEM SIZE? \u2588",
+        "R/S L2 BASIC",
+        "READY",
+        ">PRINT 9\u2588",
+        " 9",
+        "READY",
+        ">_"
+      ],
+      "sound_events": [],
+      "sound_samples": 16377,
+      "t_end": 2635230
+    }
+  },
+  "version": 1
+}

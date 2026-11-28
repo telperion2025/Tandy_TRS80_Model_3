@@ -42,9 +42,18 @@ Stringy Floppy, hi-res graphics boards, gate-level accuracy. [C]
   the top two quarters alias) [C per xtrs `trs_screen_write_char`:
   `if (trs_model == 1 && char_index >= 0xc0) char_index -= 0x40;` —
   settled 2026-11-27; previously [S] TBD vs trs80gp].
+  The CG address itself is reconstructed by the Z30 gate
+  (`bit6 = !(bit7 | bit5)`), since video RAM physically omits bit 6
+  [C per xtrs `trs_memory.c`]; `cg_index()` in `model1/video.py` models
+  it. The M1-4 renderer uses xtrs CG 1 (stock MCM6674-derived font with
+  arrows) for the 384×192 dot raster and samples it into the 128×48
+  logical squot grid.
 - Storage: cassette (250/500 baud in Level I; 500/1500 baud in Level II) via
   port 0xFF [C]. No floppy without the Expansion Interface (out of scope v1).
-- Sound: none in the base unit [C].
+- Sound: no dedicated sound chip in the base unit, but with the cassette
+  motor OFF the port `0xFF` data bits drive a 1-bit DAC ("game sound"):
+  levels `{0:127, 1:254, 2:0, 3:127}` at 11,025 Hz [C per xtrs
+  `trs_cassette_out` / Model I technical manual].
 
 ## 3. Memory map [C]
 
@@ -211,5 +220,13 @@ this repo, for use with the owner's real hardware.
   (`tests/test_model1_ei.py`, all existing suites still pass). Full TRSDOS
   2.3 boot validation is BLOCKED: no TRSDOS 2.3 system disk or EI boot ROM
   is present in `roms/`, and no proprietary image is shipped here.
-- **M1-4**: video frame renderer (pixel-accurate 128×48 graphics), sound
-  (cassette-aux), golden-log timing pass vs trs80gp. [TBD]
+- **M1-4**: video frame renderer, cassette-aux sound, golden timing log.
+  ✔ COMPLETE 2026-11-28 as an internal golden baseline: `font_data.py`
+  (xtrs CG 1 with retained copyright notice), `video.py` (`cg_index`,
+  128×48 squots and 384×192 dot rasters), `cassette.py` (motor-off 1-bit
+  DAC with T-stamped PCM/events), `tools/timing_log.py` and
+  `tests/golden/model1_timing.json` (boot → `READY` → `PRINT 9` → `9`
+  → `READY` for both real ROMs), and `tests/test_model1_polish.py`.
+  External trs80gp trace comparison against that baseline is still pending
+  (the committed golden is the emulator's own deterministic trace); the
+  documented R/BIT/INI approximations are unchanged.

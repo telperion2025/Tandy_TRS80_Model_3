@@ -36,7 +36,18 @@ are accurate to one instruction (~10-20 T); the ROM's own tape loops
 tolerate far more slop than that (they poll with timeout loops), so this
 is exact enough to decode real ROM pulse trains.  [S -- approximation
 documented, verified empirically in tests/test_model1_cassette.py]
+
+Cassette-aux sound [C per xtrs trs_cassette.c `trs_cassette_out`]: with the
+motor OFF, the same two data bits drive a 1-bit DAC instead of the tape
+relay.  xtrs calls this "game sound" and samples it at 11,025 Hz with the
+levels {0:127, 1:254, 2:0, 3:127}.  We emit 8-bit unsigned PCM through
+``sound_pcm``, with ``sound_events`` recording the level transitions; a
+motor-on edge stops the sound just as it switches the port to tape.
 """
+
+CPU_HZ = 1_774_080
+DEFAULT_SAMPLE_RATE = 11_025
+PCM_LEVELS = (127, 254, 0, 127)
 
 
 class Cassette:
@@ -65,6 +76,15 @@ class Cassette:
         # Raw OUT values awaiting a T stamp (machine drains per step).
         self.pending = []
 
+        # --- sound side: port 0xFF data bits with the motor OFF --------------
+        self.sample_rate = DEFAULT_SAMPLE_RATE
+        self.sound_level = 0          # last bits-1-0 DAC level
+        self.sound_events = []        # (t, level) transitions, like out_events
+        self.sound_pcm = bytearray()  # 8-bit unsigned samples at sample_rate
+        self._sound_flushed_t = 0     # T through which PCM has been emitted
+        self._sound_roundoff = 0.0    # xtrs-style fractional-sample carry
+        self._sound_armed = False     # first motor-off write arms the DAC
+
     # ------------------------------------------------------------- OUT side
     def out(self, value: int) -> None:
         """Bus side: queue a raw OUT 0xFF value for T stamping."""
@@ -78,6 +98,51 @@ class Cassette:
             self._out_at(t, value)
         self.pending.clear()
 
+    # ------------------------------------------------------------ sound side
+    @staticmethod
+    def pcm_level(data: int) -> int:
+        """1-bit DAC levels from the Model I technical manual (via xtrs)."""
+        return PCM_LEVELS[data & 0x03]
+
+    def _sound_emit_until(self, t: int) -> None:
+        """Append PCM for the current level up to T-state t."""
+        delta = t - self._sound_flushed_t
+        if delta <= 0:
+            return
+        period_us = 1_000_000.0 / self.sample_rate
+        us = delta * 1_000_000.0 / CPU_HZ - self._sound_roundoff
+        n = int(us / period_us + 0.5)
+        if n <= 0:
+            return
+        self.sound_pcm.extend(bytes([self.pcm_level(self.sound_level)]) * n)
+        self._sound_roundoff = n * period_us - us
+        self._sound_flushed_t = t
+
+    def _sound_set_level(self, t: int, data: int) -> None:
+        """Motor-off data write: edge-triggered sound transition [C]."""
+        data &= 0x03
+        self._sound_emit_until(t)
+        if not self._sound_armed:
+            # Power-on writes data 0 as part of cassette initialisation;
+            # that is not an audible transient (xtrs only retriggers on a
+            # change after the first motor-off data write).
+            self._sound_armed = True
+            self.sound_level = data
+            return
+        if data != self.sound_level:
+            self.sound_events.append((t, data))
+            self.sound_level = data
+
+    def _sound_stop(self, t: int) -> None:
+        """Motor-on edge: flush the DAC tail, then idle at level 0 [C]."""
+        self._sound_emit_until(t)
+        self.sound_level = 0
+        self._sound_armed = False
+
+    def flush_sound(self, t: int) -> None:
+        """Public flush for the current T (used by trace/test harnesses)."""
+        self._sound_emit_until(t)
+
     def _out_at(self, t: int, value: int) -> None:
         # Screen-mode latch updates unconditionally (xtrs calls
         # trs_screen_expanded() even with the motor off).  [C]
@@ -87,6 +152,9 @@ class Cassette:
         data = value & 0x03
 
         if motor and not self.motor:
+            # Motor-on edge stops the sound DAC and switches the port to
+            # tape (xtrs trs_cassette_out only enters SOUND with motor off).
+            self._sound_stop(t)
             # Motor-on edge: reset the read side (xtrs trs_cassette_motor:
             # flipflop = 0, cassette_value = 0).  The tape POSITION is not
             # rewound -- a real cassette does not rewind when the motor
@@ -98,9 +166,14 @@ class Cassette:
         elif not motor and self.motor:
             self.motor = False
             self.writing = False
+            self._sound_set_level(t, data)
             return
 
         if not self.motor:
+            # Motor off: the data bits are a 1-bit DAC, not tape.  This is
+            # the cassette-aux "game sound" path (many Model I games use
+            # it); repeated equal levels are not retriggered.  [C per xtrs]
+            self._sound_set_level(t, data)
             return                     # motor off: data bits are sound, not tape
 
         if data != self.last_data:

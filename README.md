@@ -139,6 +139,29 @@ full TRSDOS boot BLOCKED.**
   not redistributed here. The FDC/image path is exercised with synthetic
   media instead; full boot remains a documented blocker.
 
+**Stage M1-4 (video pixels, cassette-aux sound, golden timing log): COMPLETE
+as an internal golden baseline; external trs80gp trace comparison pending.**
+
+- `model1/font_data.py` — the stock Model I CG bitmap (xtrs CG 1, MCM6674-
+  derived with arrows) with the original copyright notice retained.
+- `model1/video.py` — `cg_index()` models the Z30 gate that reconstructs the
+  unstored VRAM bit 6 from bits 7/5 on every write; `framebuffer()` renders
+  the 128×48 logical squot grid (0x80–0xBF / 0xC0–0xFF aliases) and
+  `physical_framebuffer()` renders the 384×192 dot raster from the CG font.
+  `screen_text()` is unchanged, so M1-1/M1-3 boot assertions still pass.
+- `model1/cassette.py` — with the cassette motor OFF, port 0xFF data bits
+  drive the 1-bit DAC ("game sound"): level table `{0:127, 1:254, 2:0,
+  3:127}` at 11,025 Hz, with T-stamped `sound_events` and 8-bit `sound_pcm`.
+  A motor-on edge switches back to tape; M1-2 pulse capture is untouched.
+- `tools/timing_log.py` + `tests/golden/model1_timing.json` — deterministic
+  boot → `READY` → `PRINT 9` → `9` → `READY` log for both real ROMs, with
+  key matrix events and port/sound events stamped in machine T-states.
+  `--verify` reproduces the golden bit-for-bit; this is the format to map
+  trs80gp bus traces into when external golden traces are available.
+- `tests/test_model1_polish.py` — CG gate/glyph checks, semigraphics and
+  physical raster checks (including the 3×4-dot squot), DAC law/PCM timing
+  and motor-on switch checks, and the golden-log verification. All pass.
+
 ROM sources and behavioural oracles are curated in
 `resources/trs80-model-1.md`; ROM hashes and provenance in
 `roms/README.md`.
@@ -169,24 +192,27 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 - ZEXDOC/ZEXALL: harness ready and validated in chunks (`<adc,sbc>` group
   passes OK so far); a full pass takes hours in pure Python — use the
   checkpoints.
-- Documented approximations to settle against trs80gp golden traces:
+- Documented approximations to settle against external trs80gp golden traces:
   R +2/instruction, `BIT (HL)` Y/X from the tested byte, INI/OUTI N-flag
-  quirk.
-- Video wait states are a flat +6 T penalty; exact M-cycle alignment
-  deferred to the golden-log pass.
+  quirk. The M1-4 golden log is a deterministic *internal* baseline; the
+  trs80gp trace adapter/comparison is still pending.
+- Video wait states remain a flat +6 T penalty on the Model III; exact
+  M-cycle alignment is still deferred (Model I has no video wait states).
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path),
   cassette unit select 0x37E4 recorded (unit-2 hardware unmodelled), and
   the 0xC0-0xFF video aliasing settled: another copy of 0x80-0xBF per
   xtrs `trs_screen_write_char` [C]. Cassette port M1-2 complete: Level II
-  CSAVE/CLOAD round trip and Level I 250-baud law verified. Remaining
-  niceties: .cas/.wav container import-export, Level I CLOAD round trip,
+  CSAVE/CLOAD round trip and Level I 250-baud law verified. M1-4 pixel
+  renderer and cassette-aux sound are now in place; remaining niceties:
+  .cas/.wav container import-export, Level I CLOAD round trip,
   BREAK-at-READY ROM behaviour end-to-end.
 
 Next: Model III Stage 4 (WD1793, JV1/DMK, TRSDOS/LDOS/NEWDOS boot). That
 needs a lawful system disk image; the Model I TRSDOS 2.3 path has the same
 blocker (no disk image or EI boot ROM in `roms/`). Then Stage 5 polish:
-pixel framebuffer / MODSEL, sound, save states, `.cas`/`.wav` containers
-and fuller host-key coverage for lowercase/punctuation on both machines.
+MODSEL, save states, `.cas`/`.wav` containers and fuller host-key coverage
+for lowercase/punctuation on both machines, plus external trs80gp trace
+comparison for the timing approximations.
 
 ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
 `roms/model1_level2.rom.b64` are private to this repo; they are for use
