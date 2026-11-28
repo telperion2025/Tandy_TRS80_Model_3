@@ -8,8 +8,8 @@ BDOS call 9 (DE -> '$'-terminated string, jump to 0x0005) and results term-
 by-term, then finish with "Z80 SUCCEEDED" or "Z80 FAILED" followed by the
 failing case.
 
-Where to get them (public domain):
-    https://github.com/ivanizag/z80/tree/master/zex
+Where to get them (GPL-2.0, published by Frank Cringle / YAZE-AG):
+    https://github.com/agn453/ZEXALL
     (zexdoc.com, zexall.com -- plain CP/M binaries; mirrors are plentiful)
 
 This harness fakes just enough CP/M for them to run:
