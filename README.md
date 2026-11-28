@@ -106,17 +106,20 @@ level; full proprietary DOS boot BLOCKED.**
 - `disks/minidos-jv3.dsk` / `disks/minidos-dmk.dsk` — committed clean-room
   boot media in two containers (JV3 and DMK, both double density and both
   bootable by the real ROM). Regenerate with `tools/make_synthetic_disks.py`;
-  see `disks/README.md`. No proprietary system disk is shipped.
+  see `disks/README.md`. Proprietary system disks may also be committed
+  under the repository's ROM and disk-image policy (below).
 - `tests/test_stage4_floppy.py` — diskless regression, .DSK fingerprinting,
   JV3 write-back/format (data + deleted DAM), WD1793 register/status/NMI
   checks (Step, Write Track, DRQ watchdog, motor timeout, E4 latch),
   booting both committed `.dsk` files, and the real-ROM boot → `MINIDOS`
   → `DIR` acceptance test.
   `python3 -m tests.test_stage4_floppy`
-- **DOS boot blocker**: no lawful TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 /
-  DOSPLUS system disk is shipped here. Disassemblies and format docs were
-  used as behavioural references only — no proprietary DOS code or media
-  was copied. Full DOS `DIR`/`COPY` validation remains open.
+- **DOS boot**: the previous rule against committing proprietary system
+  disks (TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS) is **deprecated** —
+  they may now be committed for development and testing under the ROM and
+  disk-image policy below. Disassemblies and format docs were used as
+  behavioural references only. Full DOS `DIR`/`COPY` validation remains
+  open until a system disk image is committed.
 
 ## Model I (1977) extension
 
@@ -170,8 +173,9 @@ full TRSDOS boot BLOCKED.**
   force interrupt; drive select at `0x37E0-3`, INTRQ → latch bit `0x40`,
   and 1 MHz FDC timing driven from CPU T-states in `Model1.step()`.
 - `model1/disk.py` — synthetic JV1 and DMK images (read/write, interleave,
-  IDAM pointers, CRC checking). JV1/DMK loaders are format-aware; no
-  proprietary disk images are shipped.
+  IDAM pointers, CRC checking). JV1/DMK loaders are format-aware;
+  proprietary disk images may be committed under the ROM and disk-image
+  policy (see the main README).
 - `model1/ei.py` — TR1602-style RS-232 at ports `0xE8-0xEB` (TX/RX FIFOs,
   baud/line control) and Tic-Toc-80/MSM5832 BCD clock at `0x37DC-0x37DF`.
 - `Model1(rom, ei=True)`, `bus.attach_expansion_interface()` and
@@ -181,9 +185,10 @@ full TRSDOS boot BLOCKED.**
   interrupt checks, JV1/DMK images, Read Address interleave, UART loopback
   and clock register checks. All pass; the full existing suite still passes.
 - **TRSDOS 2.3 boot**: not validated end to end. The repo has no TRSDOS 2.3
-  system disk and no EI boot ROM in `roms/`, and the proprietary image is
-  not redistributed here. The FDC/image path is exercised with synthetic
-  media instead; full boot remains a documented blocker.
+  system disk and no EI boot ROM in `roms/` yet; such images may now be
+  committed for development under the ROM and disk-image policy (see the
+  main README). The FDC/image path is exercised with synthetic media
+  instead; full boot remains a documented blocker.
 
 **Stage M1-4 (video pixels, cassette-aux sound, golden timing log): COMPLETE;
 golden timing externally cross-checked against trs80gp 2.5.8.**
@@ -335,6 +340,12 @@ image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter
 frontend in `ui/` supports both machines, including optional line-printer and
 cassette-aux sound panels; a curses frontend remains open.
 
-ROM note: `roms/model3.rom.b64`, `roms/model1_level1.rom.b64` and
-`roms/model1_level2.rom.b64` are private to this repo; they are for use
-with the owner's real hardware.
+## ROM and disk-image policy
+
+The previous rule prohibiting storage of ROM and `.dsk` images in this
+repository is **deprecated**. ROM and disk images may now be committed and
+stored here. They are used **purely for the purposes of development** of this
+emulator (boot, regression and acceptance testing). Unless informed
+otherwise, all ROM and disk images in this repository are **presumed to be
+abandonware**. If you hold rights to an image and object to its presence,
+please open an issue and it will be removed promptly.

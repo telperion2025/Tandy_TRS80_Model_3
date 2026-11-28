@@ -29,7 +29,9 @@ Notes:
 
 - ROM A and B match Tandy's official checksums exactly; ROM C matches Rev C's 2EF8. trs-80.com's `2B91` for ROM C refers to an earlier revision, not the Rev C chip that circulated in machines and emulator distributions.
 - Bytes `0x37E8`/`0x37E9` are not ROM: they alias the line-printer status port and read `0xFF 0xFF` in this dump. Loading code must overwrite address bytes `0x37E8`/`0x37E9` with the printer-status alias behaviour, not treat them as ROM.
-- Provenance: obtained from public archives of the TRS-80 software library for use with the owner's own TRS-80 Model III hardware (owner of this private repo). The two independent copies compared (trs80-62.zip `model3.rom`, kiwisincebirth/TRS-80-ROMS `test-roms/Model3-RevC-2EF8.bin`) are byte-identical.
+- Provenance: obtained from public archives of the TRS-80 software library committed purely for the purposes of development of the emulator. Unless
+informed otherwise, they are presumed to be abandonware (see the ROM and
+disk-image policy in the main README). The two independent copies compared (trs80-62.zip `model3.rom`, kiwisincebirth/TRS-80-ROMS `test-roms/Model3-RevC-2EF8.bin`) are byte-identical.
 
 Load at `0x0000`; the bytes at `0x37E8`/`0x37E9` load into ROM space but are never readable as ROM on real hardware.
 
@@ -66,8 +68,9 @@ base64 -d roms/model1_level2.rom.b64 > roms/model1_level2.rom
 Provenance (both): sourced from the RetroStack/TRS-80-Model-I-System-ROMs
 Option 2x64 pack (`rom_a_L1.bin`; `rom_a_L2_v13.bin` + `rom_b_L2_v13.bin`).
 Boot strings verified in-binary ("R/S L2 BASIC" banner, "MEM SIZE?" prompt,
-"READY"). As with the Model III ROM, these images are private to this repo
-and are for use with the owner's own TRS-80 hardware.
+"READY"). As with the Model III ROM, these images are committed purely for the
+purposes of development and are presumed to be abandonware unless
+informed otherwise (see the ROM and disk-image policy in the main README).
 
 Level I notes: video stores letters as plain ASCII 0x40-0x5F (Level II
 stores them at 0x01-0x1A with bit 6 cleared); the emulator's two-half

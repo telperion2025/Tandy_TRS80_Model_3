@@ -40,3 +40,12 @@ print(m.video.screen_text())
 
 `tests/test_stage4_floppy.py::test_committed_synthetic_boot_disks` boots both
 committed files and checks the banner and `DIR` response.
+
+## Proprietary disk images
+
+The previous rule against committing proprietary system disk images is
+deprecated. TRSDOS / LDOS / NEWDOS / DOSPLUS images may be committed to
+`disks/` purely for the purposes of development and testing; unless informed
+otherwise they are presumed to be abandonware (see the ROM and disk-image
+policy in the main README). The files currently in this directory remain
+clean-room synthetic media.
