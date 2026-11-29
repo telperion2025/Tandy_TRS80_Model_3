@@ -17,7 +17,8 @@ from machine.keyboard import typing_key as typing_key3
 from model1.keyboard import KEY_MATRIX as KEY_MATRIX1
 from model1.keyboard import KEYBOARD_SHIFTED as SHIFTED_KEY1
 from model1.keyboard import typing_key as typing_key1
-from model2.keyboard import KNOWN_CODES as MODEL2_CODES
+from model2.keyboard import KEY_ALIASES as MODEL2_ALIASES
+from model2.keyboard import KEY_MATRIX as MODEL2_MATRIX
 from model2.keyboard import typing_key as typing_key2
 
 # The Model 4 uses the Model III keyboard matrix in compatibility mode and
@@ -25,7 +26,7 @@ from model2.keyboard import typing_key as typing_key2
 # Model II keyboard is serial, so its "matrix" is just the known code names.
 MATRICES = {
     1: KEY_MATRIX1, 3: KEY_MATRIX3, 4: KEY_MATRIX3,
-    2: frozenset(name for (name, _mod), _code in MODEL2_CODES.items()),
+    2: frozenset(MODEL2_MATRIX) | frozenset(MODEL2_ALIASES),
 }
 SHIFT_TABLES = {1: SHIFTED_KEY1, 3: SHIFTED_KEY3, 4: SHIFTED_KEY3, 2: {}}
 TYPING = {1: typing_key1, 3: typing_key3, 4: typing_key3, 2: typing_key2}
@@ -45,6 +46,18 @@ SPECIAL_KEYS = {
     "Home": "CLEAR", "Clear": "CLEAR",
     "Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT",
     "F1": "F1", "F2": "F2", "F3": "F3",
+    "Control_L": "CONTROL", "Control_R": "CONTROL",
+    "Caps_Lock": "CAPS",
+}
+
+# The Model II has its own ESC/BACKSPACE/TAB keys and only F1/F2, so its
+# special-key names come from the serial keyboard matrix rather than the
+# Model I/III switch matrix.
+SPECIAL_KEYS_MODEL2 = {
+    "Return": "ENTER", "KP_Enter": "ENTER",
+    "Escape": "ESC", "BackSpace": "BACKSPACE", "Tab": "TAB",
+    "Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT",
+    "F1": "F1", "F2": "F2",
     "Control_L": "CONTROL", "Control_R": "CONTROL",
     "Caps_Lock": "CAPS",
 }
@@ -78,7 +91,7 @@ def normalise_model(model: int | str) -> int:
     raise ValueError(f"unknown TRS-80 model: {model!r}")
 
 
-def char_to_trs(ch: str, model: int | str) -> tuple[str, bool] | None:
+def char_to_trs(ch: str, model: int | str) -> tuple[str, bool | str] | None:
     """Host character -> ``(matrix key, shift held)``, or None if unmapped."""
     number = normalise_model(model)
     if ch == " ":
@@ -92,10 +105,11 @@ def char_to_trs(ch: str, model: int | str) -> tuple[str, bool] | None:
 
 
 def keysym_to_trs(keysym: str, model: int | str,
-                  char: str = "") -> tuple[str, bool] | None:
+                  char: str = "") -> tuple[str, bool | str] | None:
     """Tk keysym (and optional char) -> ``(matrix key, shift held)``."""
     number = normalise_model(model)
-    special = SPECIAL_KEYS.get(keysym)
+    specials = SPECIAL_KEYS_MODEL2 if number == 2 else SPECIAL_KEYS
+    special = specials.get(keysym)
     if special is not None:
         return (special, False) if special in MATRICES[number] else None
     if keysym.startswith("KP_") and len(keysym) == 4 and keysym[3].isdigit():

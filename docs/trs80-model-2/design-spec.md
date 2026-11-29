@@ -63,8 +63,9 @@ the Model II and is the behavioural oracle for timing/boot behaviour.
   vectored via a daisy chain**, not an Intel 8259 [C].
 - Keyboard: detachable 76-key capacitive unit with an 8021 microprocessor
   that serialises 8-bit key codes to the video/keyboard card [C]. Host input
-  should therefore inject composed codes into the `0xFC` data path and
-  assert keyboard IRQ; the full SHIFT/CAPS/CONTROL code map is [TBD].
+  injects composed codes into the `0xFC` data path and asserts keyboard IRQ;
+  the complete NORMAL/CAPS/SHIFT/CONTROL translation tables are recovered in
+  `model2/keyboard.py`.
 - OS/software: TRSDOS II (v4.0+), Model II BASIC (PEEK/POKE deliberately
   absent [C]), third-party CP/M (Pickles & Trout; the Model II memory map
   is CP/M-compatible, BIOS on disk [C]). Model I/III software does NOT run
@@ -98,7 +99,7 @@ is not possible because `0xFF` D3–D0 are write-only [C].
   ports `0xE4–0xE7`, `0xE0` status and `0xEF` drive/side/density latch [C];
   8" media at 77/26, FM 128-byte track 0 and MFM 256/512-byte tracks 1+ [C].
 - **Keyboard**: host frontend injects 8-bit serial codes into `0xFC` and
-  raises keyboard IRQ; full code map [TBD].
+  raises keyboard IRQ; the four translation tables live in `model2/keyboard.py`.
 - **DMA / CTC / SIO / PIC**: functional IM2 daisy-chain model only; fine
   cycle timing is explicitly coarse in v1 [C for chip set; S for timing].
 - **Frontend**: the existing Tk pattern; 80-column needs the width-flexible
@@ -108,8 +109,8 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 
 1. **M2-0 — curation**: TRM/OCR, boot-strap ROM reconstruction and port-table
    extraction are complete in `port-tables.md` and `resources/trs80-model-2.md`.
-   Still open inside M2-0: full keyboard code map, clean-room font table, and
-   exact DMK/IMD density flags for mixed-density track 0. ROM/system-disk
+   Still open inside M2-0: clean-room font table and exact DMK/IMD density
+   flags for mixed-density track 0. ROM/system-disk
    preservation images are sourced from archives and checksum-verified per
    the policy above.
 2. **M2-1 — bus + boot**: port I/O, boot ROM, synthetic clean-room boot
@@ -117,8 +118,8 @@ is not possible because `0xFF` D3–D0 are write-only [C].
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
 3. **M2-2 — video/keyboard/FDC**: 80×24/40×24 text, D7 reverse-video flags,
    CRTC latches, 30 Hz RTC ticks, serial keyboard code injection and WD1791
-   mixed FM/MFM DMK media are implemented in `model2/`. Still open: full
-   keyboard code map and clean-room box-font table.
+   mixed FM/MFM DMK media are implemented in `model2/`. Still open: the
+   clean-room box-font table.
 4. **M2-3 — DOS acceptance**: synthetic bootstrap is implemented in
    `model2/synthetic.py` and boots a clean-room 8" DMK to a banner plus
    synthetic directory listing (`tests/test_model2_boot.py`). Still open:

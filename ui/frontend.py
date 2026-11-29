@@ -171,13 +171,25 @@ class FrontendController:
     def keyboard(self):
         return self.machine.keyboard
 
-    def key_for_char(self, ch: str) -> tuple[str, bool] | None:
+    def key_for_char(self, ch: str) -> tuple[str, bool | str] | None:
         return char_to_trs(ch, self.model)
 
-    def press_key(self, name: str, shift: bool = False) -> bool:
-        """Press a matrix key (auto-repeat safe)."""
+    def press_key(self, name: str, modifier: bool | str = False) -> bool:
+        """Press a matrix key (auto-repeat safe).
+
+        Models I/III/4 take a SHIFT boolean.  The Model II keyboard is serial,
+        so its second argument is a table name (``'SHIFT'``, ``'CONTROL'``,
+        ...) or ``False`` for the historical CAPS-family default.
+        """
         name = name.upper()
         names = MATRICES[self.model]
+        if self.model == 2:
+            if name not in names or name in self._pressed:
+                return False
+            self.keyboard.press(name, modifier)
+            self._pressed.add(name)
+            return True
+        shift = bool(modifier)
         if shift and "LSHIFT" not in names:
             shift = False
         if name not in names or name in self._pressed:
@@ -191,24 +203,28 @@ class FrontendController:
         self._pressed.add(name)
         return True
 
-    def release_key(self, name: str, shift: bool = False) -> bool:
+    def release_key(self, name: str, modifier: bool | str = False) -> bool:
         name = name.upper()
         if name not in self._pressed:
             return False
+        if self.model == 2:
+            self.keyboard.release(name, modifier)
+            self._pressed.discard(name)
+            return True
         self.keyboard.release(name)
         self._pressed.discard(name)
-        if shift:
+        if modifier:
             self._shift_users.discard(name)
         if self._shift_owned and not self._shift_users:
             self.keyboard.release("LSHIFT")
             self._shift_owned = False
         return True
 
-    def tap(self, name: str, shift: bool = False, *,
+    def tap(self, name: str, modifier: bool | str = False, *,
             hold: int | None = None, gap: int | None = None) -> None:
-        self.press_key(name, shift)
+        self.press_key(name, modifier)
         self.machine.run_frames(self._hold_frames if hold is None else hold)
-        self.release_key(name, shift)
+        self.release_key(name, modifier)
         self.machine.run_frames(self._gap_frames if gap is None else gap)
 
     def type_text(self, text: str) -> None:
@@ -217,8 +233,8 @@ class FrontendController:
             mapped = self.key_for_char(ch)
             if mapped is None:
                 continue
-            name, shift = mapped
-            self.tap(name, shift)
+            name, modifier = mapped
+            self.tap(name, modifier)
         self.tap("ENTER")
 
     # -------------------------------------------------------------- display

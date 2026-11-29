@@ -260,7 +260,7 @@ class TRS80App(tk.Tk):
                                                  fill="black", outline="black")
 
     # ------------------------------------------------------------ keyboard
-    def _resolve(self, event) -> tuple[str, bool] | None:
+    def _resolve(self, event) -> tuple[str, bool | str] | None:
         if event.keysym in MODIFIER_KEYSYMS:
             return None
         return keysym_to_trs(event.keysym, self.controller.model, event.char)

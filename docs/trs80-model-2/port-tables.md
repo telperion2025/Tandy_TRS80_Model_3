@@ -110,9 +110,10 @@ D4 80/40; D3–D0 are undefined/not readable.
 
 The keyboard is an intelligent serial device: an 8021 in the keyboard
 converts closures to 8-bit codes and clocks them into a shift register on
-the video card. Host input should inject those codes into `0xFC` and assert
-keyboard IRQ. Known examples: CAPS-A = `0xC1`, CAPS-1 = `0xB1`, CONTROL-1 =
-`0xA1` [S]. Full code map **[TBD]**.
+the video card. Host input injects those codes into `0xFC` and asserts
+keyboard IRQ. The controller uses four translation tables — NORMAL, CAPS,
+SHIFT and CONTROL — recovered in `model2/keyboard.py`; the confirmed examples
+CAPS-A = `0xC1`, CAPS-1 = `0xB1` and CONTROL-1 = `0xA1` are rows in them.
 
 Source: TRM video/keyboard board port table, keyboard-unit theory of
 operation, and Eric Smith's hardware notes.
@@ -160,10 +161,9 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 
 ## 8. Open verification checklist
 
-- [ ] Full keyboard SHIFT/CAPS/CONTROL code table. Confirmed subset
-      (`0xC1` CAPS-A, `0xB1` CAPS-1, `0xA1` CONTROL-1) and conservative
-      letter/digit/control extrapolations are implemented in
-      `model2/keyboard.py`; they remain [S] until the full table is recovered.
+- [x] Full keyboard SHIFT/CAPS/CONTROL code table. All four translation
+      tables are implemented in `model2/keyboard.py`, anchored by the
+      confirmed `0xC1` CAPS-A, `0xB1` CAPS-1 and `0xA1` CONTROL-1 rows.
 - [ ] Character-generator glyph table for codes 128–158. D7 reverse-video is
       resolved [C] and exposed by `model2.video.reverse_mask()`.
 - [ ] Exact DMK/IMD density/length flags for mixed-density track 0.
@@ -171,4 +171,7 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 - [ ] Fine interrupt/timing behaviour against trs80gp traces.
 - [ ] Emulate the Z80 DMA at `0xF8` and its interrupt. Preserved TRSDOS
       programs a DMA instruction stream after the boot handoff and waits on
-      it, so full DOS boot is blocked on this (deferred to v2).
+      it, so full DOS boot is blocked on this (deferred to v2). MAME's Model II
+      driver lists the same failure (`z80dma_do_operation: invalid mode 0 when
+      reading track 0`) as an open TODO, which corroborates the handoff-only
+      scope for v1.
