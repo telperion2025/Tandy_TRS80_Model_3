@@ -9,14 +9,11 @@ file.
 Snapshots are plain JSON wrapped in a fixed magic header.  Bytes and
 bytearrays are base64-tagged values; tuples, sets and dicts have explicit
 type tags so their shape survives the round trip.  ``load_file()`` never uses
-``pickle`` or ``eval`` and rejects unknown fields, unknown type tags, and
-implausibly large documents before touching the target machine.  Snapshot
-files are data, not executable code, but they are still machine-specific and
-should only be loaded from sources you trust.
-
-Snapshots are deliberately *not* a substitute for the ZEX runner's
-instruction-level checkpoints: they capture the whole machine (clock,
-keyboard, cassette, interrupt latches, MODSEL) at a convenient host moment.
+``pickle`` or ``eval``.  Documents are fully decoded and schema-checked into
+plain local values **before** the target machine is touched, so a rejected
+document cannot leave a half-restored machine behind.  Snapshot files are
+data, not executable code, but they are machine-specific and should only be
+loaded from sources you trust.
 
 Confidence: [S] on the chosen schema; the individual fields are [C] from the
 existing port/timing acceptance suites.
@@ -31,13 +28,15 @@ import json
 import math
 import os
 
-STATE_VERSION = 2
-MAGIC = b"TRS80STATE2\n"
+STATE_VERSION = 3
+MAGIC = b"TRS80STATE3\n"
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_NESTING = 64
 MAX_ITEMS = 1_000_000
 MAX_STRING_CHARS = 4 * 1024 * 1024
 MAX_INT_BITS = 1024
+MAX_SCALAR_INT = 1 << 40
+MAX_SCALAR_FLOAT = 1e15
 
 CPU_KEYS = (
     "a", "f", "b", "c", "d", "e", "h", "l",
@@ -51,6 +50,9 @@ CPU_KEYS = (
 CLOCK_KEYS = ("_t", "_next_timer", "_next_rtc", "_vram_waits",
               "_nmi_level", "_kbirq_level")
 
+# Shared Model III/4 latches first, then the Model II port/bank/video latches.
+# Validation derives the required subset from the target bus, so each machine
+# only accepts the fields it actually owns.
 BUS_SCALARS = (
     "irq_latch", "irq_status", "irq_mask", "nmi_mask", "nmi_pending",
     "motor_timeout", "front_panel_reset", "diswait", "enextio",
@@ -58,6 +60,9 @@ BUS_SCALARS = (
     "cas_in_bit500", "cas_in_bit1500", "cas_out", "printer_status",
     "rtc_pending", "drvsel", "_fdc_acc", "t",
     "opreg", "crtc_select", "sounder", "fast",
+    "rom_enabled", "vram_enabled", "video_on", "rtc_enabled",
+    "columns_80", "bank", "keyboard_irq", "keyboard_code", "fdc_irq",
+    "dma_irq", "interrupt_vector", "crtc_address",
 )
 
 FDC_SKIP = {"bus", "drives", "_pending", "_done"}
@@ -68,15 +73,27 @@ REQUIRED_KEYS = frozenset({
     "fdc_media_sha256", "dma", "pio_a", "ctc",
 })
 OPTIONAL_KEYS = frozenset({
-    "memory", "vram_pages", "bank_ram", "crtc_regs",
+    "memory", "vram_pages", "bank_ram", "crtc_regs", "bus_ports",
+    "ei_uart", "ei_clock",
 })
 _TAG = "__trs80__"
 _SKIP = object()
+_HEX = frozenset("0123456789abcdef")
 
 
 # ---------------------------------------------------------------------------
 # Strict JSON document codec
 # ---------------------------------------------------------------------------
+def _no_duplicate_keys(pairs):
+    """Reject duplicate JSON object members instead of silently collapsing."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate key in save-state JSON: {key}")
+        result[key] = value
+    return result
+
+
 def _encode(value, depth: int = 0):
     """Convert plain snapshot data to JSON-safe values with type tags."""
     if depth > MAX_NESTING:
@@ -166,6 +183,8 @@ def _decode(value, depth: int = 0):
             if not isinstance(pair, list) or len(pair) != 2:
                 raise ValueError("malformed mapping entry in save state")
             key = _decode(pair[0], depth + 1)
+            if key in result:
+                raise ValueError("duplicate mapped key in save state")
             item = _decode(pair[1], depth + 1)
             try:
                 result[key] = item
@@ -187,7 +206,11 @@ def encode_document(snapshot: dict) -> bytes:
 
 
 def decode_document(data: bytes) -> dict:
-    """Decode and schema-check a snapshot document without executing it."""
+    """Decode a document's magic, JSON and type tags without executing it.
+
+    Machine-schema validation happens in :func:`restore`, after decoding and
+    before any target state is changed.
+    """
     if not isinstance(data, (bytes, bytearray)):
         raise ValueError("save state must be bytes")
     if len(data) > MAX_FILE_BYTES:
@@ -195,7 +218,8 @@ def decode_document(data: bytes) -> dict:
     if not bytes(data).startswith(MAGIC):
         raise ValueError("not a TRS-80 save-state document")
     try:
-        document = json.loads(bytes(data)[len(MAGIC):].decode("utf-8"))
+        document = json.loads(bytes(data)[len(MAGIC):].decode("utf-8"),
+                              object_pairs_hook=_no_duplicate_keys)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("malformed save-state JSON") from exc
     snapshot = _decode(document)
@@ -229,10 +253,12 @@ def _clone(value):
     return _SKIP
 
 
-def _plain(obj) -> dict:
+def _plain(obj, skip: frozenset[str] = frozenset()) -> dict:
     """Copy only plain-data attributes (never callbacks or live objects)."""
     state = {}
     for key, value in vars(obj).items():
+        if key in skip:
+            continue
         clone = _clone(value)
         if clone is not _SKIP:
             state[key] = clone
@@ -284,10 +310,129 @@ def _reject_unknown_keys(saved, allowed, label: str) -> None:
         raise ValueError(f"save-state {label} has unexpected fields: {extra}")
 
 
-def _require_scalars(block, label: str) -> None:
+def _validate_scalar(value, reference, label: str,
+                     nonnegative: bool = False) -> None:
+    """Require the same scalar kind as a live field, with safe bounds.
+
+    Peripheral internals legitimately use ``-1`` (for example an FDC with no
+    selected drive), so signed integers are allowed by default.  Architectural
+    registers/ports are validated with ``nonnegative=True`` by ``restore()``.
+    """
+    if value is None and reference is None:
+        return
+    expected = type(value) if reference is None else type(reference)
+    if expected is bool:
+        if type(value) is not bool:
+            raise ValueError(f"save-state {label} must be boolean")
+        return
+    if expected is float:
+        if type(value) is not float or not math.isfinite(value) \
+                or abs(value) > MAX_SCALAR_FLOAT:
+            raise ValueError(f"save-state {label} is not a finite float")
+        return
+    if expected is str:
+        if type(value) is not str:
+            raise ValueError(f"save-state {label} must be a string")
+        return
+    if expected in (bytes, bytearray):
+        if type(value) is not expected:
+            raise ValueError(f"save-state {label} must be {expected.__name__}")
+        return
+    lower = 0 if nonnegative else -MAX_SCALAR_INT
+    if expected is not int or type(value) is not int \
+            or not lower <= value <= MAX_SCALAR_INT:
+        raise ValueError(f"save-state {label} is not a bounded int")
+
+
+def _validate_untyped(value, label: str, depth: int = 0) -> None:
+    """Validate a plain value when an empty container gives no type hint."""
+    if depth > MAX_NESTING:
+        raise ValueError("save-state nesting is too deep")
+    if isinstance(value, (list, tuple, set)):
+        if len(value) > MAX_ITEMS:
+            raise ValueError(f"save-state {label} container is too large")
+        for index, item in enumerate(value):
+            _validate_untyped(item, f"{label}[{index}]", depth + 1)
+        return
+    if isinstance(value, dict):
+        if len(value) > MAX_ITEMS:
+            raise ValueError(f"save-state {label} mapping is too large")
+        for key, item in value.items():
+            _validate_untyped(key, f"{label} key", depth + 1)
+            _validate_untyped(item, f"{label}[{key}]", depth + 1)
+        return
+    _validate_scalar(value, value, label)
+    if isinstance(value, str) and len(value) > MAX_STRING_CHARS:
+        raise ValueError(f"save-state {label} string is too long")
+    if isinstance(value, (bytes, bytearray)) and len(value) > MAX_FILE_BYTES:
+        raise ValueError(f"save-state {label} byte value is too large")
+
+
+def _validate_like(value, reference, label: str, depth: int = 0) -> None:
+    """Validate ``value`` against the plain-data shape of ``reference``."""
+    if depth > MAX_NESTING:
+        raise ValueError("save-state nesting is too deep")
+    if reference is None:
+        # A currently-empty optional field may legitimately become a plain
+        # value in a snapshot (e.g. an FDC write buffer).  Still enforce the
+        # safe plain-data subset.
+        if value is not None:
+            _validate_untyped(value, label, depth + 1)
+        return
+    if isinstance(reference, (bool, int, float)):
+        _validate_scalar(value, reference, label)
+        return
+    if type(value) is not type(reference):
+        raise ValueError(f"save-state {label} has the wrong type")
+    if isinstance(value, str):
+        if len(value) > MAX_STRING_CHARS:
+            raise ValueError(f"save-state {label} string is too long")
+        return
+    if isinstance(value, (bytes, bytearray)):
+        if len(value) > MAX_FILE_BYTES:
+            raise ValueError(f"save-state {label} byte value is too large")
+        return
+    if isinstance(value, (list, tuple, set)):
+        if len(value) > MAX_ITEMS:
+            raise ValueError(f"save-state {label} container is too large")
+        ordered = isinstance(reference, (list, tuple)) and \
+            isinstance(value, (list, tuple))
+        for index, item in enumerate(value):
+            if ordered and index < len(reference):
+                _validate_like(item, reference[index],
+                               f"{label}[{index}]", depth + 1)
+            else:
+                # Sets and grown/shrunk dynamic lists have no exact peer; the
+                # safe plain-data subset still applies.
+                _validate_untyped(item, f"{label}[{index}]", depth + 1)
+        return
+    if isinstance(value, dict):
+        if len(value) > MAX_ITEMS:
+            raise ValueError(f"save-state {label} mapping is too large")
+        for key, item in value.items():
+            _validate_untyped(key, f"{label} key", depth + 1)
+            if key in reference:
+                _validate_like(item, reference[key],
+                               f"{label}[{key}]", depth + 1)
+            else:
+                _validate_untyped(item, f"{label}[{key}]", depth + 1)
+        return
+    raise ValueError(f"save-state {label} contains an unsupported value")
+
+
+def _target_keys(target, skip: frozenset[str] = frozenset()) -> set[str]:
+    return {key for key in vars(target)
+            if key not in PERIPHERAL_DENY and key not in skip
+            and not (key.startswith("__") and key.endswith("__"))}
+
+
+def _validate_block(saved, target, label: str,
+                    skip: frozenset[str] = frozenset()) -> dict:
+    block = _require_dict(saved, label)
+    _require_keys(block, _target_keys(target, skip), label)
     for key, value in block.items():
-        if not isinstance(value, (bool, int, float)):
-            raise ValueError(f"save-state {label} field {key} is not numeric")
+        _validate_like(value, getattr(target, key), f"{label}.{key}")
+    return block
 
 
 def _require_bytes(value, label: str) -> bytes:
@@ -297,25 +442,10 @@ def _require_bytes(value, label: str) -> bytes:
 
 
 def _require_hex_digest(value, label: str) -> str:
-    if not isinstance(value, str) or len(value) != 64:
+    if not isinstance(value, str) or len(value) != 64 \
+            or any(char not in _HEX for char in value.lower()):
         raise ValueError(f"save-state {label} is not a SHA-256 digest")
-    try:
-        int(value, 16)
-    except ValueError as exc:
-        raise ValueError(f"save-state {label} is not a SHA-256 digest") from exc
     return value
-
-
-def _target_keys(target) -> set[str]:
-    return {key for key in vars(target)
-            if key not in PERIPHERAL_DENY
-            and not (key.startswith("__") and key.endswith("__"))}
-
-
-def _check_plain_block(saved, target, label: str) -> dict:
-    block = _require_dict(saved, label)
-    _require_keys(block, _target_keys(target), label)
-    return block
 
 
 # ---------------------------------------------------------------------------
@@ -340,8 +470,8 @@ def capture(machine) -> dict:
         "bus": {key: getattr(bus, key) for key in BUS_SCALARS
                 if hasattr(bus, key)},
         "keyboard": _plain(machine.keyboard),
-        # Model II has no cassette port; keep the block optional so its save
-        # states use the same shared format as Models I/III/4.
+        # Model II has no cassette port; the key is always present but its
+        # value is None, so all machines share one schema.
         "cassette": None if getattr(bus, "cassette", None) is None
         else _plain(bus.cassette),
         "printer_output": list(getattr(bus, "printer_output", [])),
@@ -355,24 +485,19 @@ def capture(machine) -> dict:
         "fdc_media_sha256": [] if fdc is None else [
             _media_digest(drive) for drive in fdc.drives
         ],
-        # Model II DMA state is optional so Model I/III/4 snapshots stay
-        # readable.  The bus reference is never serialized.
         "dma": None if getattr(bus, "dma", None) is None else {
             key: value for key, value in _plain(bus.dma).items()
             if key != "bus"
         },
-        # Model II FDC PIO state is optional too.  Its bus back-reference is
-        # never serialized.
         "pio_a": None if getattr(bus, "pio_a", None) is None else {
             key: value for key, value in _plain(bus.pio_a).items()
             if key != "bus"
         },
-        # Model II CTC state is optional so non-Model-II snapshots stay
-        # readable.
         "ctc": None if getattr(bus, "ctc", None) is None
         else bus.ctc.snapshot(),
     }
-    # Model 4 additions are optional so Model I/III snapshots stay readable.
+    # Machine-specific additions are optional so the shared schema stays
+    # readable by every model.
     if hasattr(bus, "memory"):
         snapshot["memory"] = bytes(bus.memory)
     if hasattr(bus, "vram_pages"):
@@ -381,11 +506,24 @@ def capture(machine) -> dict:
         snapshot["bank_ram"] = bytes(bus.bank_ram)
     if hasattr(bus, "crtc_regs"):
         snapshot["crtc_regs"] = dict(bus.crtc_regs)
+    if hasattr(bus, "ports"):
+        snapshot["bus_ports"] = dict(bus.ports)
+    if getattr(bus, "uart", None) is not None:
+        snapshot["ei_uart"] = _plain(bus.uart)
+    if getattr(bus, "clock", None) is not None:
+        # ``_now`` is a host datetime used only for initial BCD encoding;
+        # the architectural register values are in ``registers``.
+        snapshot["ei_clock"] = _plain(bus.clock, skip=frozenset({"_now"}))
     return snapshot
 
 
 def restore(machine, snapshot: dict) -> None:
-    """Restore a strictly validated snapshot from the same machine/ROM."""
+    """Restore a strictly validated snapshot without partial mutation.
+
+    Every field is decoded, type-checked and cross-checked against the live
+    machine before the first attribute is written.  A malformed or stale
+    document therefore raises ``ValueError`` with the machine unchanged.
+    """
     snapshot = _require_dict(snapshot, "root")
     _reject_unknown_keys(snapshot, REQUIRED_KEYS | OPTIONAL_KEYS, "root")
     missing = REQUIRED_KEYS - set(snapshot)
@@ -400,25 +538,56 @@ def restore(machine, snapshot: dict) -> None:
     if digest != _require_hex_digest(snapshot["rom_sha256"], "ROM digest"):
         raise ValueError("save state was captured with a different ROM")
 
+    # ---- validate everything before touching the machine -----------------
     cpu = _require_dict(snapshot["cpu"], "CPU")
     _require_keys(cpu, CPU_KEYS, "CPU")
-    _require_scalars(cpu, "CPU")
+    for key, value in cpu.items():
+        _validate_scalar(value, getattr(machine.cpu, key), f"CPU.{key}",
+                         nonnegative=True)
+
     clock = _require_dict(snapshot["clock"], "clock")
-    _require_keys(clock, [key for key in CLOCK_KEYS if hasattr(machine, key)],
-                  "clock")
-    _require_scalars(clock, "clock")
+    clock_keys = [key for key in CLOCK_KEYS if hasattr(machine, key)]
+    _require_keys(clock, clock_keys, "clock")
+    for key, value in clock.items():
+        _validate_scalar(value, getattr(machine, key), f"clock.{key}",
+                         nonnegative=True)
+
     bus_state = _require_dict(snapshot["bus"], "bus")
-    _require_keys(bus_state, [key for key in BUS_SCALARS if hasattr(bus, key)],
-                  "bus")
-    _require_scalars(bus_state, "bus")
+    bus_keys = [key for key in BUS_SCALARS if hasattr(bus, key)]
+    _require_keys(bus_state, bus_keys, "bus")
+    for key, value in bus_state.items():
+        _validate_scalar(value, getattr(bus, key), f"bus.{key}",
+                         nonnegative=True)
+
+    bus_ports = None
+    if "bus_ports" in snapshot:
+        target_ports = getattr(bus, "ports", None)
+        if not isinstance(target_ports, dict):
+            raise ValueError("save state port-map configuration does not match")
+        bus_ports = _require_dict(snapshot["bus_ports"], "port map")
+        if len(bus_ports) > MAX_ITEMS:
+            raise ValueError("save-state port map is too large")
+        # Ports are written lazily by firmware, so the snapshot's key set need
+        # not match a freshly constructed bus.  Validate the shape instead.
+        ref_key = next(iter(target_ports), 0)
+        ref_value = next(iter(target_ports.values()), 0)
+        for key, value in bus_ports.items():
+            _validate_scalar(key, ref_key, "port map key",
+                             nonnegative=True)
+            _validate_scalar(value, ref_value, f"port map[{key}]",
+                             nonnegative=True)
+
     ram = _require_bytes(snapshot["ram"], "RAM")
     vram = _require_bytes(snapshot["vram"], "VRAM")
+    memory = None
     if "memory" in snapshot:
         memory = _require_bytes(snapshot["memory"], "memory")
         if not hasattr(bus, "memory") or len(memory) != len(bus.memory):
             raise ValueError("save state memory size does not match")
     elif len(ram) != len(bus.ram):
         raise ValueError("save state RAM size does not match")
+
+    pages = None
     if "vram_pages" in snapshot:
         pages = snapshot["vram_pages"]
         if not isinstance(pages, list) or not hasattr(bus, "vram_pages") \
@@ -428,61 +597,41 @@ def restore(machine, snapshot: dict) -> None:
             _require_bytes(page, "VRAM page")
     elif len(vram) != len(bus.vram):
         raise ValueError("save state VRAM size does not match")
+
+    bank = None
     if "bank_ram" in snapshot:
         bank = _require_bytes(snapshot["bank_ram"], "bank RAM")
         if getattr(bus, "bank_ram", None) is None or len(bank) != len(bus.bank_ram):
             raise ValueError("save state bank layout does not match")
+
+    crtc_regs = None
     if "crtc_regs" in snapshot:
-        regs = _require_dict(snapshot["crtc_regs"], "CRTC registers")
-        if not hasattr(bus, "crtc_regs") or set(regs) != set(bus.crtc_regs):
+        crtc_regs = _require_dict(snapshot["crtc_regs"], "CRTC registers")
+        if not hasattr(bus, "crtc_regs"):
             raise ValueError("save state CRTC layout does not match")
+        if len(crtc_regs) > MAX_ITEMS:
+            raise ValueError("save-state CRTC register map is too large")
+        ref_key = next(iter(bus.crtc_regs), 0)
+        ref_value = next(iter(bus.crtc_regs.values()), 0)
+        for key, value in crtc_regs.items():
+            _validate_scalar(key, ref_key, "CRTC register index",
+                             nonnegative=True)
+            _validate_scalar(value, ref_value, f"CRTC register {key}",
+                             nonnegative=True)
 
-    for key, value in cpu.items():
-        setattr(machine.cpu, key, value)
-    for key, value in clock.items():
-        setattr(machine, key, copy.deepcopy(value))
-    if "memory" in snapshot:
-        bus.memory[:] = snapshot["memory"]
-    else:
-        bus.ram[:] = ram
-    for key, value in bus_state.items():
-        setattr(bus, key, copy.deepcopy(value))
-    if "vram_pages" in snapshot:
-        for page, saved in zip(bus.vram_pages, snapshot["vram_pages"]):
-            page[:] = saved
-        bus.vram = bus.vram_pages[bus.video_page]
-    else:
-        bus.vram[:] = vram
-    if "bank_ram" in snapshot:
-        bus.bank_ram[:] = snapshot["bank_ram"]
-    if "crtc_regs" in snapshot:
-        bus.crtc_regs.clear()
-        bus.crtc_regs.update(snapshot["crtc_regs"])
-    # FAST and OPREG are restored as plain latches above; recompute the
-    # derived raster/decode state so a FAST snapshot keeps 256-T lines and a
-    # map-2 snapshot keeps the selected VRAM page.  [C]
-    if hasattr(bus, "_sync_video_timing"):
-        bus._sync_video_timing()
-    if hasattr(bus, "_sync_video_page"):
-        bus._sync_video_page()
+    keyboard = _validate_block(snapshot["keyboard"], machine.keyboard,
+                               "keyboard")
 
-    keyboard = _check_plain_block(snapshot["keyboard"], machine.keyboard,
-                                  "keyboard")
     cassette = snapshot["cassette"]
     if cassette is not None:
         if getattr(bus, "cassette", None) is None:
             raise ValueError("save state cassette configuration does not match")
-        cassette = _check_plain_block(cassette, bus.cassette, "cassette")
-    for key, value in keyboard.items():
-        setattr(machine.keyboard, key, copy.deepcopy(value))
-    if cassette is not None:
-        for key, value in cassette.items():
-            setattr(bus.cassette, key, copy.deepcopy(value))
-    if hasattr(bus, "printer_output"):
-        output = snapshot["printer_output"]
-        if not isinstance(output, list):
-            raise ValueError("save-state printer output is not a list")
-        bus.printer_output[:] = list(output)
+        cassette = _validate_block(cassette, bus.cassette, "cassette")
+
+    output = snapshot["printer_output"]
+    if not isinstance(output, list) or any(
+            type(byte) is not int or not 0 <= byte <= 0xFF for byte in output):
+        raise ValueError("save-state printer output is not a list of bytes")
 
     fdc = getattr(bus, "fdc", None)
     saved_fdc = snapshot["fdc"]
@@ -497,43 +646,109 @@ def restore(machine, snapshot: dict) -> None:
     else:
         if len(paths) != len(fdc.drives) or len(digests) != len(fdc.drives):
             raise ValueError("save-state media lists do not match the FDC")
+        if any(path is not None and type(path) is not str for path in paths):
+            raise ValueError("save-state media path is not a string")
         mounted_paths = [getattr(drive, "path", None) for drive in fdc.drives]
-        mounted_digests = [_media_digest(drive) for drive in fdc.drives]
         required_digests = [
             None if item is None else _require_hex_digest(item, "media digest")
             for item in digests
         ]
-        if mounted_paths != paths or mounted_digests != required_digests:
+        if mounted_paths != paths or \
+                [_media_digest(drive) for drive in fdc.drives] != required_digests:
             raise ValueError("mount the same disk media before restoring")
-        saved_fdc = _check_plain_block(saved_fdc, fdc, "FDC")
-        for key, value in saved_fdc.items():
-            setattr(fdc, key, copy.deepcopy(value))
+        saved_fdc = _validate_block(saved_fdc, fdc, "FDC")
 
-    for label, attr in (("DMA", "dma"), ("FDC PIO", "pio_a")):
-        if label == "DMA":
-            saved_block = snapshot["dma"]
-        else:
-            if "pio_a" not in snapshot:
-                continue
-            saved_block = snapshot["pio_a"]
+    peripheral_blocks = []
+    for label, attr, key in (("DMA", "dma", "dma"),
+                             ("FDC PIO", "pio_a", "pio_a")):
+        saved_block = snapshot[key]
         target = getattr(bus, attr, None)
         if saved_block is None:
             if target is not None:
-                raise ValueError(f"save state {label} configuration does not match")
+                raise ValueError(
+                    f"save state {label} configuration does not match")
             continue
         if target is None:
             raise ValueError(f"save state {label} configuration does not match")
-        block = _check_plain_block(saved_block, target, label)
+        peripheral_blocks.append(
+            (label, target, _validate_block(saved_block, target, label)))
+
+    ei_uart = ei_clock = None
+    if "ei_uart" in snapshot:
+        if getattr(bus, "uart", None) is None:
+            raise ValueError("save state UART configuration does not match")
+        ei_uart = _validate_block(snapshot["ei_uart"], bus.uart, "EI UART")
+    if "ei_clock" in snapshot:
+        if getattr(bus, "clock", None) is None:
+            raise ValueError("save state clock configuration does not match")
+        ei_clock = _validate_block(snapshot["ei_clock"], bus.clock, "EI clock",
+                                   skip=frozenset({"_now"}))
+
+    saved_ctc = snapshot["ctc"]
+    ctc = getattr(bus, "ctc", None)
+    if (ctc is None) != (saved_ctc is None):
+        raise ValueError("save state CTC configuration does not match")
+    if ctc is not None:
+        validator = getattr(ctc, "validate_snapshot", None)
+        if validator is None:
+            raise ValueError("save state CTC cannot be validated")
+        validator(saved_ctc)
+
+    # ---- commit the validated plan ---------------------------------------
+    for key, value in cpu.items():
+        setattr(machine.cpu, key, value)
+    for key, value in clock.items():
+        setattr(machine, key, copy.deepcopy(value))
+    if memory is not None:
+        bus.memory[:] = memory
+    else:
+        bus.ram[:] = ram
+    for key, value in bus_state.items():
+        setattr(bus, key, copy.deepcopy(value))
+    if bus_ports is not None:
+        bus.ports.clear()
+        bus.ports.update(copy.deepcopy(bus_ports))
+    if pages is not None:
+        for page, saved in zip(bus.vram_pages, pages):
+            page[:] = saved
+        bus.vram = bus.vram_pages[bus.video_page]
+    else:
+        bus.vram[:] = vram
+    if bank is not None:
+        bus.bank_ram[:] = bank
+    if crtc_regs is not None:
+        bus.crtc_regs.clear()
+        bus.crtc_regs.update(copy.deepcopy(crtc_regs))
+    # FAST/OPREG and the Model II bank/video latches are restored as plain
+    # values above; recompute derived raster/decode state so a FAST snapshot
+    # keeps 256-T lines and a banked snapshot keeps the selected VRAM page. [C]
+    if hasattr(bus, "_sync_video_timing"):
+        bus._sync_video_timing()
+    if hasattr(bus, "_sync_video_page"):
+        bus._sync_video_page()
+
+    for key, value in keyboard.items():
+        setattr(machine.keyboard, key, copy.deepcopy(value))
+    if cassette is not None:
+        for key, value in cassette.items():
+            setattr(bus.cassette, key, copy.deepcopy(value))
+    if hasattr(bus, "printer_output"):
+        bus.printer_output[:] = list(output)
+
+    if fdc is not None:
+        for key, value in saved_fdc.items():
+            setattr(fdc, key, copy.deepcopy(value))
+    for label, target, block in peripheral_blocks:
         for key, value in block.items():
             setattr(target, key, copy.deepcopy(value))
-
-    if "ctc" in snapshot:
-        ctc = getattr(bus, "ctc", None)
-        saved_ctc = snapshot["ctc"]
-        if (ctc is None) != (saved_ctc is None):
-            raise ValueError("save state CTC configuration does not match")
-        if ctc is not None:
-            ctc.restore(copy.deepcopy(saved_ctc))
+    if ei_uart is not None:
+        for key, value in ei_uart.items():
+            setattr(bus.uart, key, copy.deepcopy(value))
+    if ei_clock is not None:
+        for key, value in ei_clock.items():
+            setattr(bus.clock, key, copy.deepcopy(value))
+    if ctc is not None:
+        ctc.restore(copy.deepcopy(saved_ctc))
 
 
 def save_file(machine, path: str | os.PathLike[str]) -> dict:
@@ -546,6 +761,8 @@ def save_file(machine, path: str | os.PathLike[str]) -> dict:
 
 def load_file(machine, path: str | os.PathLike[str]) -> None:
     """Load a snapshot written by :func:`save_file`."""
+    if os.stat(path).st_size > MAX_FILE_BYTES:
+        raise ValueError("save state file is too large")
     with open(path, "rb") as fh:
         data = fh.read()
     restore(machine, decode_document(data))

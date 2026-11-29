@@ -81,6 +81,35 @@ class Z80CTC:
         self.channels[3].pending = False
         return self.vector(3)
 
+    @staticmethod
+    def validate_snapshot(saved: dict) -> None:
+        """Strictly validate a CTC snapshot before any live channel changes."""
+        if not isinstance(saved, dict) or set(saved) != {
+                "vector_base", "time_constant_next", "channels"}:
+            raise ValueError("save-state CTC fields do not match")
+        if type(saved["vector_base"]) is not int \
+                or not 0 <= saved["vector_base"] <= 0xFF:
+            raise ValueError("save-state CTC vector base is not a byte")
+        flags = saved["time_constant_next"]
+        if not isinstance(flags, list) or len(flags) != 4 \
+                or any(type(flag) is not bool for flag in flags):
+            raise ValueError("save-state CTC time-constant flags are invalid")
+        channels = saved["channels"]
+        if not isinstance(channels, list) or len(channels) != 4:
+            raise ValueError("save-state CTC channel count does not match")
+        keys = {"interrupt_enable", "time_constant", "armed", "pending"}
+        for index, channel in enumerate(channels):
+            if not isinstance(channel, dict) or set(channel) != keys:
+                raise ValueError(f"save-state CTC channel {index} fields do not match")
+            if type(channel["interrupt_enable"]) is not bool \
+                    or type(channel["armed"]) is not bool \
+                    or type(channel["pending"]) is not bool:
+                raise ValueError(f"save-state CTC channel {index} flags are invalid")
+            if type(channel["time_constant"]) is not int \
+                    or not 0 <= channel["time_constant"] <= 0xFF:
+                raise ValueError(
+                    f"save-state CTC channel {index} time constant is not a byte")
+
     def snapshot(self) -> dict:
         return {
             "vector_base": self.vector_base,

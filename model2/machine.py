@@ -124,3 +124,9 @@ def load_rom(path: str) -> bytes:
     if str(path).lower().endswith('.b64'):
         return base64.b64decode(b''.join(data.split()), validate=True)
     return data
+
+
+# Save states share the family-wide strict codec and are attached to every
+# machine class, including Model II.
+from state import attach as _attach_state  # noqa: E402
+_attach_state(Model2)

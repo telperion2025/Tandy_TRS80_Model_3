@@ -10,6 +10,7 @@ media is verified by content rather than just by path.
 Usage:
     PYTHONDONTWRITEBYTECODE=1 python3 -m tests.test_save_state_security
 """
+import base64
 import copy
 import json
 import os
@@ -22,7 +23,9 @@ sys.path.insert(0, ROOT)
 
 from machine.disk import make_jv3                    # noqa: E402
 from machine.model3 import Model3                    # noqa: E402
-from state import MAGIC, capture, decode_document, load_file, restore, save_file  # noqa: E402
+from model2.machine import Model2                    # noqa: E402
+from state import (MAGIC, capture, decode_document, load_file, restore,  # noqa: E402
+                   save_file)
 
 FAILURES = []
 
@@ -135,12 +138,124 @@ def test_media_identity_is_content_based():
     check("changed sector blocks restore", ok)
 
 
+def _fingerprint(machine):
+    """Plain snapshot of live fields used to detect partial restores."""
+    bus = machine.bus
+    return {
+        "cpu": dict(vars(machine.cpu)),
+        "clock": {key: getattr(machine, key, None)
+                  for key in ("_t", "_next_timer", "_next_rtc", "_vram_waits",
+                              "_nmi_level", "_kbirq_level")},
+        "ram": bytes(bus.ram),
+        "bus": {key: getattr(bus, key, None)
+                for key in ("irq_status", "irq_mask", "nmi_mask", "modsel",
+                            "t", "rtc_pending", "motor_timeout", "printer_status")},
+        "keyboard": dict(vars(machine.keyboard)),
+    }
+
+
+def test_rejected_restore_is_atomic():
+    print("atomic restore:")
+    machine = blank_machine()
+    machine.cpu.pc = 0x1234
+    machine.cpu.sp = 0x4321
+    machine.bus.t = 7
+    bad = capture(machine)
+    bad["cpu"]["pc"] = 0x2222
+    bad["clock"]["_t"] = 999
+    bad["keyboard"]["late_bad"] = True
+    before = _fingerprint(machine)
+    ok = raises_value_error(lambda: restore(machine, bad), "keyboard fields")
+    check("late schema error rejected", ok)
+    check("rejected restore leaves machine unchanged",
+          _fingerprint(machine) == before)
+
+
+def test_architectural_scalar_shapes_are_strict():
+    print("scalar shape validation:")
+    machine = blank_machine()
+    base = capture(machine)
+    initial = (machine.cpu.pc, machine.cpu.sp, machine.bus.t)
+    cases = (
+        ("float PC", "cpu", "pc", 1.5, "not a bounded int"),
+        ("negative SP", "cpu", "sp", -4, "not a bounded int"),
+        ("float bus clock", "bus", "t", 12.5, "not a bounded int"),
+        ("string bus clock", "bus", "t", "12", "not a bounded int"),
+    )
+    for label, section, key, value, needle in cases:
+        snapshot = copy.deepcopy(base)
+        snapshot[section][key] = value
+        ok = raises_value_error(lambda s=snapshot: restore(machine, s), needle)
+        check(label + " rejected", ok)
+    check("bad scalars did not mutate machine",
+          (machine.cpu.pc, machine.cpu.sp, machine.bus.t) == initial)
+
+
+def test_model2_latches_survive_file_roundtrip():
+    print("Model II latch round trip:")
+    rom_path = os.path.join(ROOT, "roms", "model2-synthetic.rom.b64")
+    with open(rom_path, "rb") as fh:
+        rom = base64.b64decode(b"".join(fh.read().split()), validate=True)
+    machine = Model2(rom, fdc=True)
+    latches = {
+        "rom_enabled": False,
+        "vram_enabled": True,
+        "video_on": False,
+        "rtc_enabled": True,
+        "columns_80": False,
+        "bank": 3,
+        "keyboard_irq": True,
+        "keyboard_code": 0x42,
+        "fdc_irq": True,
+        "dma_irq": True,
+        "interrupt_vector": 0x55,
+        "crtc_address": 0x2A,
+        "motor_timeout": True,
+        "rtc_pending": True,
+        "t": 12345,
+    }
+    for key, value in latches.items():
+        setattr(machine.bus, key, value)
+    machine.bus.ports[0xEF] = 0x5A
+    machine.bus.crtc_regs[0x0A] = 0x31
+    check("Model II exposes save/load methods",
+          hasattr(machine, "save_state") and hasattr(machine, "load_state"))
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "model2.state")
+        save_file(machine, path)
+        for key, value in latches.items():
+            saved = latches[key]
+            if type(saved) is bool:
+                setattr(machine.bus, key, not saved)
+            elif key == "t":
+                setattr(machine.bus, key, 0)
+            else:
+                setattr(machine.bus, key, 0)
+        machine.bus.ports[0xEF] = 0x00
+        machine.bus.crtc_regs[0x0A] = 0x00
+        load_file(machine, path)
+        for key, value in latches.items():
+            check("restored " + key, getattr(machine.bus, key) == value)
+        check("restored port latch", machine.bus.ports.get(0xEF) == 0x5A)
+        check("restored CRTC register", machine.bus.crtc_regs.get(0x0A) == 0x31)
+        fresh = Model2(rom, fdc=True)
+        load_file(fresh, path)
+        check("file restores into fresh Model II",
+              all(getattr(fresh.bus, key) == value
+                  for key, value in latches.items())
+              and fresh.bus.ports.get(0xEF) == 0x5A
+              and fresh.bus.crtc_regs.get(0x0A) == 0x31)
+
+
 def main():
     test_file_roundtrip_preserves_wz()
     test_pickle_payload_is_rejected()
     test_snapshot_metadata_is_checked()
     test_inflight_fdc_cannot_be_saved()
     test_media_identity_is_content_based()
+    test_rejected_restore_is_atomic()
+    test_architectural_scalar_shapes_are_strict()
+    test_model2_latches_survive_file_roundtrip()
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURE(S):")
         for failure in FAILURES:
