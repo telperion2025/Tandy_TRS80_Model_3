@@ -23,7 +23,9 @@ Everything the real 4 MHz-class Z80 presents to the bus is here:
     * interrupt handling:maskable INT in IM0/IM1/IM2 with proper two-instruction
       prefix acceptance (DD 00 00 = NOP, DD 20 nn = JR NZ as documented in
       Zilog app notes but only the common one-byte NOP/ED RETI forms used by
-      the Model III hardware are produced, so we accept any opcode),
+      the Model III hardware are produced, so we accept any opcode).  IM0
+      decodes the RST opcode driven by the interrupting device via the
+      optional ``bus.im0_vector`` byte (default 0xFF = RST 7 = 0x0038),
       NMI with RETN semantics (iff2 restore), and EI's delayed effect:
       an interrupt is only recognised *after* the instruction following EI,
       because EI ends with the INT flip-flops gated on the very instruction
@@ -73,6 +75,11 @@ class Bus:
     (14K ROM at 0x0000, keyboard rows at 0x3800, video RAM at 0x3C00,
     the 0x37E8 printer alias, and the 0xE0-0xFF I/O port block).  The CPU
     core only ever calls these four methods, never a bare array.
+
+    An IM0 device may expose ``im0_vector`` (an int or a zero-arg callable)
+    with the opcode byte it drives during interrupt acknowledge.  It is only
+    consulted in IM0; the default 0xFF is RST 7 and therefore lands at 0x0038,
+    the same vector IM1 uses.  Buses without the attribute need no changes.
     """
 
     ram: bytearray = field(default_factory=lambda: bytearray(0x10000))
@@ -1332,6 +1339,19 @@ class Z80:
     def _bump_r(self, m: int = 1) -> None:
         self.r = (self.r & 0x80) | ((self.r + m) & 0x7F)
 
+    def _im0_opcode(self) -> int:
+        """Opcode byte an IM0 peripheral drives during interrupt acknowledge.
+
+        Real devices normally drive RST n; an unconnected bus floats to 0xFF
+        (RST 7 -> 0x0038).  ``im0_vector`` may be a byte or a zero-arg
+        callable, so a device can change its vector per acknowledge without
+        touching the CPU.  This hook is deliberately IM0-only.
+        """
+        source = getattr(self.bus, "im0_vector", None)
+        if callable(source):
+            source = source()
+        return 0xFF if source is None else int(source) & 0xFF
+
     def step(self) -> int:
         """Execute one instruction; return the T-states it consumed.
 
@@ -1367,7 +1387,7 @@ class Z80:
         if self.int_line and self.iff1:
             self.halted = False
             self.iff1 = self.iff2 = False
-            # IM1/IM2 start with a 7-T acknowledge, so the first stack write
+            # IM0/IM1/IM2 start with a 7-T acknowledge, so the first stack write
             # samples WAIT at relative T9 (cursor T7 under our convention).
             self._cycle = 7
             self._push(self.pc)
@@ -1383,8 +1403,18 @@ class Z80:
                 self.wz = table
                 self.pc = lo | (hi << 8)
                 accept_ts = 19
+            elif self.im == 0:
+                # IM0 executes the opcode driven by the interrupting device.
+                # The scoped core decodes the RST family (what TRS-80
+                # peripherals actually supply); any other byte keeps the
+                # historical unconnected-bus RST 7 target.  No extra cycles:
+                # IM0 RST and IM1 have the same 13-T acknowledge sequence.
+                opcode = self._im0_opcode()
+                self.pc = (opcode & 0x38) if (opcode & 0xC7) == 0xC7 else 0x38
+                self.wz = self.pc
+                accept_ts = 13
             else:
-                # IM0 would execute a supplied opcode; IM1 pushes 0x0038.
+                # IM1 (and any legacy non-IM2/non-IM0 mode) pushes 0x0038.
                 self.pc = 0x0038
                 self.wz = self.pc
                 accept_ts = 13

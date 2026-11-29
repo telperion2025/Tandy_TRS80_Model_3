@@ -5,8 +5,9 @@ This is a text-only companion to ``ui.tk_frontend.py``: all machine work
 still lives in :class:`ui.frontend.FrontendController`.  The terminal draws
 ``screen_text()`` (64x16, 80x24 or the Model I text view), a status line and a
 one-line key map.  Printable characters use the same ROM shift tables as Tk;
-arrows, F1-F3, CLEAR, BREAK and ENTER use curses key codes.  F10 or Ctrl-C
-quits.  [S]
+ENTER, arrows and the model's special keys (ESC/BACKSPACE/TAB/F1/F2 on Model
+II, CLEAR/BREAK/F1-F3 on the other models) use curses key codes.  F10 or
+Ctrl-C quits.  [S]
 
 Usage:
 
@@ -21,28 +22,63 @@ import argparse
 import sys
 
 from .frontend import FrontendController
-from .keymap import char_to_trs, normalise_model
+from .keymap import (
+    MATRICES, SPECIAL_KEYS, SPECIAL_KEYS_MODEL2, char_to_trs, normalise_model,
+)
 
 HELP = "F10/Ctrl-C quit | Enter ENTER | Esc BREAK | Home CLEAR | arrows/F1-F3"
+MODEL2_HELP = ("F10/Ctrl-C quit | Enter ENTER | Esc ESC | "
+               "Bksp BACKSPACE | Tab TAB | arrows/F1-F2")
+
+# Curses reports special keys as integers, so translate them to the same host
+# keysyms Tk uses and share ui.keymap's matrix names.  String entries are
+# resolved against ``curses`` at call time; integers are portable fallbacks.
+CURSES_KEYSYM_CODES = {
+    "Return": ("KEY_ENTER", 10, 13),
+    "Escape": (27,),
+    "BackSpace": ("KEY_BACKSPACE", 8, 127),
+    "Tab": ("KEY_TAB", 9),
+    "Home": ("KEY_HOME",),
+    "Up": ("KEY_UP",), "Down": ("KEY_DOWN",),
+    "Left": ("KEY_LEFT",), "Right": ("KEY_RIGHT",),
+    "F1": ("KEY_F1",), "F2": ("KEY_F2",), "F3": ("KEY_F3",),
+}
+
+
+def help_text(model: int | str) -> str:
+    """Return the one-line key map for ``model``."""
+    return MODEL2_HELP if normalise_model(model) == 2 else HELP
 
 
 def curses_key_to_trs(key: int, model: int | str) -> tuple[str, bool] | None:
-    """Map a curses ``getch()`` result to a matrix key and SHIFT state."""
+    """Map a curses ``getch()`` result to a matrix key and SHIFT state.
+
+    Model II gets its own ESC/BACKSPACE/TAB/F1/F2 names from
+    :data:`ui.keymap.SPECIAL_KEYS_MODEL2`; the other models keep the original
+    BREAK/CLEAR/F1-F3 behaviour.
+    """
     import curses
 
-    specials = {
-        curses.KEY_ENTER: "ENTER", 10: "ENTER", 13: "ENTER",
-        curses.KEY_HOME: "CLEAR",
-        curses.KEY_UP: "UP", curses.KEY_DOWN: "DOWN",
-        curses.KEY_LEFT: "LEFT", curses.KEY_RIGHT: "RIGHT",
-        curses.KEY_F1: "F1", curses.KEY_F2: "F2", curses.KEY_F3: "F3",
-        27: "BREAK", curses.KEY_BACKSPACE: "BREAK", 8: "BREAK", 127: "BREAK",
-    }
-    name = specials.get(key)
-    if name is not None:
-        number = normalise_model(model)
-        from .keymap import MATRICES
-        return (name, False) if name in MATRICES[number] else None
+    number = normalise_model(model)
+    keysym = None
+    for symbol, codes in CURSES_KEYSYM_CODES.items():
+        for code in codes:
+            value = getattr(curses, code, None) if isinstance(code, str) else code
+            if value is not None and value >= 0 and value == key:
+                keysym = symbol
+                break
+        if keysym is not None:
+            break
+    if keysym is not None:
+        specials = SPECIAL_KEYS_MODEL2 if number == 2 else SPECIAL_KEYS
+        name = specials.get(keysym)
+        if name is None and number != 2 and keysym == "BackSpace":
+            # Curses has always treated BackSpace as BREAK.  Tk's model 1/3
+            # table has no BackSpace row, so keep that legacy alias here.
+            name = "BREAK"
+        if name is not None:
+            return (name, False) if name in MATRICES[number] else None
+        return None
     if 0x20 <= key <= 0x7E:
         return char_to_trs(chr(key), model)
     return None
@@ -60,10 +96,11 @@ def render_lines(controller: FrontendController, rows: int,
         lines.append(line.replace('\t', ' ')[:width].ljust(width))
     while len(lines) < screen_rows:
         lines.append(' ' * width)
-    status = (controller.status() + '  |  ' + HELP)[:width].ljust(width)
+    help_line = help_text(controller.model)
+    status = (controller.status() + '  |  ' + help_line)[:width].ljust(width)
     lines.append(status)
     if rows > 1:
-        lines.append(HELP[:width].ljust(width))
+        lines.append(help_line[:width].ljust(width))
     return lines
 
 

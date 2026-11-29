@@ -36,6 +36,18 @@ from .render import (
     model4_layout, model4_vram_bytes,
 )
 
+MODEL2_CASSETTE_NOTICE = "No cassette port on Model II"
+
+
+def cassette_menu_enabled(model: int | str) -> bool:
+    """Whether the Cassette menu should expose live commands.
+
+    Model II has no cassette port, so its controller rejects every cassette
+    action with ``ValueError``.  Show a disabled notice there instead of
+    commands that would surface a traceback in the GUI.  [S]
+    """
+    return normalise_model(model) != 2
+
 
 class TRS80App(tk.Tk):
     """One live TRS-80 window with menus, display and scripted-API parity."""
@@ -90,20 +102,24 @@ class TRS80App(tk.Tk):
         menubar.add_cascade(label="Machine", menu=machine)
 
         tape = tk.Menu(menubar, tearoff=0)
-        tape.add_command(label="Load CAS...", command=self._load_cas)
-        baud = tk.Menu(tape, tearoff=0)
-        for rate in (250, 500, 1500):
-            baud.add_command(label=f"Load WAV ({rate} baud)...",
-                             command=lambda r=rate: self._load_wav(r))
-        tape.add_cascade(label="Load WAV as", menu=baud)
-        tape.add_separator()
-        tape.add_command(label="Capture CSAVE line...",
-                         command=self._capture_csave)
-        tape.add_command(label="Export captured CSAVE as WAV...",
-                         command=self._export_wav)
-        tape.add_command(label="Export captured CSAVE as CAS...",
-                         command=self._export_cas)
-        tape.add_command(label="Clear tape", command=self.controller.clear_tape)
+        if cassette_menu_enabled(self.controller.model):
+            tape.add_command(label="Load CAS...", command=self._load_cas)
+            baud = tk.Menu(tape, tearoff=0)
+            for rate in (250, 500, 1500):
+                baud.add_command(label=f"Load WAV ({rate} baud)...",
+                                 command=lambda r=rate: self._load_wav(r))
+            tape.add_cascade(label="Load WAV as", menu=baud)
+            tape.add_separator()
+            tape.add_command(label="Capture CSAVE line...",
+                             command=self._capture_csave)
+            tape.add_command(label="Export captured CSAVE as WAV...",
+                             command=self._export_wav)
+            tape.add_command(label="Export captured CSAVE as CAS...",
+                             command=self._export_cas)
+            tape.add_command(label="Clear tape",
+                             command=self.controller.clear_tape)
+        else:
+            tape.add_command(label=MODEL2_CASSETTE_NOTICE, state="disabled")
         menubar.add_cascade(label="Cassette", menu=tape)
 
         states = tk.Menu(menubar, tearoff=0)
