@@ -113,15 +113,16 @@ def main():
     ours_input, input_ms = capture_local(typing=True)
 
     n = common_prefix(ref_boot, ours_boot)
+    boot_prefix_ok = n == min(len(ref_boot), len(ours_boot))
     print(f"boot prefix: {n} instructions, T=0..{ref_boot[n-1][0]}, "
-          f"mismatch={'none' if n == min(len(ref_boot), len(ours_boot)) else 'yes'}")
-    if n < min(len(ref_boot), len(ours_boot)):
+          f"mismatch={'none' if boot_prefix_ok else 'yes'}")
+    if not boot_prefix_ok:
         print(f"  first divergence: ref={ref_boot[n]} ours={ours_boot[n]}")
     print(f"local milestones: {boot_ms} / {input_ms}")
 
     rh, oh = anchors(ref_input, 1_700_000), anchors(ours_input, 1_400_000)
     print(f"keyboard-handler anchors: trs80gp={len(rh)} local={len(oh)}")
-    ok = len(rh) == len(oh)
+    ok = boot_prefix_ok and len(rh) == len(oh)
     for i, (ri, oi) in enumerate(zip(rh, oh), 1):
         matched, why = block_match(ref_input, ri, ours_input, oi)
         print(f"  char {i}: {matched} instructions matched "

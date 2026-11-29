@@ -19,6 +19,11 @@ This harness fakes just enough CP/M for them to run:
     and performs a warm boot exit (call 0)
   * execution stops on HALT
 
+Resume checkpoints use the same strict JSON/base64 document codec as save
+states, so loading a checkpoint never executes pickle payloads.  The runner
+exits 0 only when the captured console output contains an explicit success
+marker, warm boots, and contains no failure or CRC ``ERROR`` line.
+
 IMPORTANT: a full pass in pure Python takes several minutes to an hour
 (depending on machine); this is expected.  ZEXDOC checks only documented
 behaviour; ZEXALL additionally tortures the undocumented DDCB/FDCB and
@@ -27,20 +32,28 @@ flag-copy corners that the Model III ROM and games rely on.
 Usage:
     python3 tools/zex_runner.py path/to/zexdoc.com [max_instructions]
 """
+from __future__ import annotations
+
+import argparse
+import io
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from state import CPU_KEYS, decode_document, encode_document  # noqa: E402
 from z80 import Z80, Bus  # noqa: E402
+
+CHECKPOINT_VERSION = 1
+CHECKPOINT_KIND = "zex-checkpoint"
 
 
 class CpmBus(Bus):
     """Flat 64K RAM with a 0x0005 hook for the two BDOS calls ZEX uses."""
 
-    def __init__(self):
+    def __init__(self, out=None):
         super().__init__()
         self.ram = bytearray(0x10000)
-        self.out = sys.stdout          # printed BDOS strings go here
+        self.out = out if out is not None else sys.stdout
 
     def read(self, addr):
         return self.ram[addr & 0xFFFF]
@@ -55,12 +68,71 @@ class CpmBus(Bus):
         pass
 
 
+class _Tee:
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for stream in self.streams:
+            stream.write(text)
+        return len(text)
+
+    def flush(self):
+        for stream in self.streams:
+            flush = getattr(stream, "flush", None)
+            if flush is not None:
+                flush()
+
+
+def _load_checkpoint(path, cpu, bus):
+    """Restore a strictly decoded, schema-checked ZEX checkpoint."""
+    with open(path, "rb") as fh:
+        state = decode_document(fh.read())
+    if state.get("kind") != CHECKPOINT_KIND:
+        raise ValueError("not a ZEX runner checkpoint")
+    if state.get("version") != CHECKPOINT_VERSION:
+        raise ValueError("unsupported ZEX checkpoint version")
+    saved_cpu = state.get("cpu")
+    if not isinstance(saved_cpu, dict) or set(saved_cpu) != set(CPU_KEYS):
+        raise ValueError("ZEX checkpoint CPU fields do not match")
+    ram = state.get("ram")
+    if not isinstance(ram, bytes) or len(ram) != len(bus.ram):
+        raise ValueError("ZEX checkpoint RAM size does not match")
+    steps = state.get("steps")
+    if not isinstance(steps, int) or steps < 0:
+        raise ValueError("ZEX checkpoint step count is invalid")
+    for key in CPU_KEYS:
+        setattr(cpu, key, saved_cpu[key])
+    bus.ram[:] = ram
+    return steps
+
+
+def _save_checkpoint(path, cpu, bus, steps):
+    state = {
+        "kind": CHECKPOINT_KIND,
+        "version": CHECKPOINT_VERSION,
+        "cpu": {key: getattr(cpu, key) for key in CPU_KEYS},
+        "ram": bytes(bus.ram),
+        "steps": steps,
+    }
+    with open(path, "wb") as fh:
+        fh.write(encode_document(state))
+
+
+def _passes(text: str) -> bool:
+    """Only an explicit, error-free ZEX completion is a pass."""
+    upper = text.upper()
+    succeeded = "Z80 SUCCEEDED" in upper or "TESTS COMPLETE" in upper
+    failed = "Z80 FAILED" in upper or "ERROR" in upper
+    return succeeded and not failed
+
+
 def run(path, max_steps=None, load=None, save=None):
     # Load the image at the standard CP/M TPA base and set up the machine.
-    import pickle
-    bus = CpmBus()
-    with open(path, "rb") as f:
-        image = f.read()
+    log = io.StringIO()
+    bus = CpmBus(_Tee(sys.stdout, log))
+    with open(path, "rb") as fh:
+        image = fh.read()
     bus.ram[0x0100:0x0100 + len(image)] = image
 
     cpu = Z80(bus)
@@ -72,12 +144,7 @@ def run(path, max_steps=None, load=None, save=None):
         # Resume from a checkpoint written by an earlier chunk.  A full
         # ZEX pass takes tens of minutes in pure Python, far beyond a
         # single shell timeout; chunked resume makes it practical. [S]
-        with open(load, "rb") as f:
-            st = pickle.load(f)
-        for k, v in st["cpu"].items():
-            setattr(cpu, k, v)
-        bus.ram = bytearray(st["ram"])
-        steps = st["steps"]
+        steps = _load_checkpoint(load, cpu, bus)
     while True:
         # BDOS hook: CP/M programs CALL 0x0005; we spot the PC *arriving*
         # there right after the CALL is executed and emulate the service.
@@ -85,7 +152,9 @@ def run(path, max_steps=None, load=None, save=None):
         # (the disc-system jump vector lives there in a real machine).
         if cpu.pc == 0x0000:
             print("\n[warm boot exit after %d instructions]" % steps)
-            return 0
+            ok = _passes(log.getvalue())
+            print("[ZEX %s]" % ("PASS" if ok else "FAIL"))
+            return 0 if ok else 1
         if cpu.pc == 0x0005:
             dma = cpu.get_de()          # BDOS function number is in C
             if cpu.c == 2:              # console output (single char in E)
@@ -108,39 +177,35 @@ def run(path, max_steps=None, load=None, save=None):
             cpu.sp = (cpu.sp + 2) & 0xFFFF
         if cpu.halted:
             print("\n[HALT after %d instructions]" % steps)
-            return 0
+            ok = _passes(log.getvalue())
+            print("[ZEX %s]" % ("PASS" if ok else "FAIL"))
+            return 0 if ok else 1
         cpu.step()
         steps += 1
         if max_steps and steps >= max_steps:
             print("\n[step limit %d reached]" % max_steps)
             if save:
-                # Only the scalar architectural state: the table dict and
-                # per-opcode handler closures are rebuilt by the constructor.
-                keys = ("a", "f", "b", "c", "d", "e", "h", "l",
-                        "a_", "f_", "b_", "c_", "d_", "e_", "h_", "l_",
-                        "ix", "iy", "sp", "pc", "i", "r", "im",
-                        "iff1", "iff2", "int_line", "nmi_line", "halted",
-                        "_pfx", "_disp_used", "_ei_pending", "_ei_waited",
-                        "_and_h", "_last_ts_extra")
-                st = {"cpu": {k: cpu.__dict__[k] for k in keys},
-                      "ram": bytes(bus.ram), "steps": steps}
-                with open(save, "wb") as f:
-                    pickle.dump(st, f)
+                _save_checkpoint(save, cpu, bus, steps)
                 print("[checkpoint saved to %s]" % save)
+            print("[ZEX INCOMPLETE]")
             return 1
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("max_steps", nargs="?", type=int, default=None)
+    parser.add_argument("--save", default=None,
+                        help="write a JSON/base64 resume checkpoint at the step limit")
+    parser.add_argument("--load", default=None,
+                        help="resume from a JSON/base64 checkpoint file")
+    args = parser.parse_args(argv)
+    try:
+        return run(args.binary, args.max_steps, load=args.load, save=args.save)
+    except (OSError, ValueError) as exc:
+        print(f"zex_runner: {exc}", file=sys.stderr)
+        return 2
+
+
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print(__doc__)
-        sys.exit(2)
-    import argparse
-    ap = argparse.ArgumentParser()
-    ap.add_argument("binary")
-    ap.add_argument("max_steps", nargs="?", type=int, default=None)
-    ap.add_argument("--save", default=None,
-                    help="pickle a resumable checkpoint at the step limit")
-    ap.add_argument("--load", default=None,
-                    help="resume from a checkpoint file")
-    a = ap.parse_args()
-    sys.exit(run(a.binary, a.max_steps, load=a.load, save=a.save))
+    sys.exit(main())

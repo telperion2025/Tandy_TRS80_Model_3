@@ -36,6 +36,8 @@ def check(name, cond, detail=""):
     if not cond:
         FAILURES.append(f"{name}: {detail}")
     print(f"  {'PASS' if cond else 'FAIL'}  {name} {detail}")
+    if not cond:
+        raise AssertionError(f"{name}: {detail}")
 
 
 def here():

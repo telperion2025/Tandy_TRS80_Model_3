@@ -29,6 +29,8 @@ def check(name, got, want):
     if not ok:
         FAILURES.append(f"{name}: got {got!r}, want {want!r}")
     print(f"  {'PASS' if ok else 'FAIL'}  {name} -> {got!r}")
+    if not ok:
+        raise AssertionError(f"{name}: got {got!r}, want {want!r}")
 
 
 def load_write_loop(machine, addr=0x4000):
