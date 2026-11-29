@@ -128,8 +128,14 @@ is not possible because `0xFF` D3–D0 are write-only [C].
    curses frontends; the shared `FrontendController` boots the synthetic disk,
    maps serial key codes, and renders the 80×24/40×24 VRAM grid. Save states
    and cassette menus are explicitly unavailable on Model II.
-6. **M2-5 — preserved DOS acceptance**: still open. Boot TRSDOS II 4.x and
-   CP/M 2.2 from checksum-verified preservation images.
+6. **M2-5 — preserved DOS handoff**: a clean-room bootstrap in
+   `model2/bootrom.py` reads all 26 logical track-0 sectors into `0x0E00`,
+   verifies `BOOT`/`DIAG`, calls `0x1404` and jumps to `0x1004`. It passes
+   synthetic and preserved-image handoff checks
+   (`tests/test_model2_handoff.py`; `roms/model2-handoff.rom.b64` can be
+   selected with `--rom` alongside `--disk`). Still open: booting all the way
+   to a TRSDOS II 4.x / CP/M 2.2 prompt — TRSDOS programs the Z80 DMA at
+   `0xF8` and waits on its interrupt, which is not modelled in v1.
 
 ## 6. Acceptance targets
 

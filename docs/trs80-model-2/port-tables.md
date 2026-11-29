@@ -169,3 +169,6 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 - [ ] Exact DMK/IMD density/length flags for mixed-density track 0.
 - [ ] Reset values for `0xFF` video/bank latch.
 - [ ] Fine interrupt/timing behaviour against trs80gp traces.
+- [ ] Emulate the Z80 DMA at `0xF8` and its interrupt. Preserved TRSDOS
+      programs a DMA instruction stream after the boot handoff and waits on
+      it, so full DOS boot is blocked on this (deferred to v2).
