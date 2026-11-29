@@ -1,0 +1,72 @@
+"""TRS-80 Model II machine skeleton.
+
+The Model II is a NEW machine, not a Model I upgrade: port I/O, a boot strap
+plus BIOS-on-disk, and bankable video RAM.  This Stage M2-1 module wires the
+shared Z80 core to an independent port-mapped bus and provides the same
+stepping/run-loop shape as the other family members.  Interrupt sources and
+keyboard decoding remain [TBD] and are deliberately absent here rather than
+guessed.  [C/S per docs/trs80-model-2/design-spec.md]
+"""
+from __future__ import annotations
+
+import base64
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from z80 import Z80                      # noqa: E402
+from model2.bus import Model2Bus         # noqa: E402
+from model2.keyboard import Keyboard     # noqa: E402
+from model2.video import Video           # noqa: E402
+from model2.spec import (                # noqa: E402
+    ADDRESS_SPACE, CPU_HZ, FRAME_HZ, T_PER_FRAME,
+)
+
+
+class Model2:
+    """Bootable-shape TRS-80 Model II machine (Stage M2-1 skeleton)."""
+
+    cpu_hz = CPU_HZ
+    frame_hz = FRAME_HZ
+
+    def __init__(self, rom: bytes, ram_size: int = ADDRESS_SPACE) -> None:
+        self.bus = Model2Bus(rom, ram_size)
+        self.keyboard = Keyboard()
+        self.bus.keyboard = self.keyboard
+        self.video = Video(self.bus)
+        self.cpu = Z80(self.bus)
+        # Power-on defaults.  The real BIOS will set its own stack; the top of
+        # implemented RAM is a safe placeholder for the skeleton.  [S]
+        self.cpu.pc = 0x0000
+        self.cpu.sp = ram_size - 1
+        self._t = 0                      # T-states since power-on
+
+    # ------------------------------------------------------------ stepping
+    def step(self) -> int:
+        """Execute one Z80 instruction; return the T-states consumed."""
+        self.bus.t = self._t
+        ts = self.cpu.step()
+        self._t += ts
+        self.bus.tick(ts)
+        return ts
+
+    def run_tstates(self, tstates: int) -> None:
+        target = self._t + tstates
+        while self._t < target:
+            self.step()
+
+    def run_frames(self, frames: int) -> None:
+        for _ in range(frames):
+            self.run_tstates(T_PER_FRAME)
+
+
+def load_rom(path: str) -> bytes:
+    """Load a boot strap; accepts raw binary or the repo's base64 form.
+
+    No length check yet: the exact strap size is still [TBD] in Stage M2-0.
+    """
+    with open(path, 'rb') as fh:
+        data = fh.read()
+    if str(path).lower().endswith('.b64'):
+        return base64.b64decode(b''.join(data.split()), validate=True)
+    return data

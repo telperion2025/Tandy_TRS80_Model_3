@@ -1,0 +1,167 @@
+# TRS-80 Model II — Port and Memory Reference
+
+Extracted from the *TRS-80 Model II Technical Reference Manual* (Radio Shack,
+1980), Eric Smith's reconstructed boot ROM/disassembly set, the TRSDOS-II
+reference manual, and trs80gp's documented Model II behaviour. Confidence
+marks match `design-spec.md`: **[C]** confirmed, **[S]** stated/secondary,
+**[TBD]** open. Low eight address bits only are decoded; the upper byte of
+the Z80 port word is ignored [C].
+
+## 1. Memory map [C unless marked]
+
+| Address | Meaning |
+|---|---|
+| `0x0000–0x0FFF` | Boot ROM window when `0xF9` D0 = 1; only `0x0000–0x07FF` is chip-selected. ROM1CE (`0x0800–0x0FFF`) is not connected. |
+| `0x0000–0x7FFF` | Base RAM / page 0. |
+| `0x8000–0xFFFF` | Upper 32K bank, pages 1–15 selected by `0xFF` D3–D0. Bank value is write-only (not readable back). |
+| `0xF800–0xFFFF` | 2K video RAM when `0xFF` D7 = 1; overlays the upper bank window. |
+
+Unmapped reads are assumed to return `0xFF` **[S]**; this is an emulation
+convention, not yet a manual quote. Banking beyond the base page is out of
+scope for emulator v1.
+
+Sources: TRM CPU module PDF p.30 (`ROMØCE*`/`ROM1CE*`), TRM video module
+(`MA0–MA10`, `F800–FFFF`), and Eric Smith's `m2.inc`/`M2_symbols.asm`.
+
+## 2. CPU board ports `0xF0–0xF9` [C]
+
+| Port | Read | Write |
+|---|---|---|
+| `0xF0` | CTC channel 0 | CTC channel 0 |
+| `0xF1` | CTC channel 1 | CTC channel 1 |
+| `0xF2` | CTC channel 2 | CTC channel 2 |
+| `0xF3` | CTC channel 3 | CTC channel 3 |
+| `0xF4` | SIO A data | SIO A data |
+| `0xF5` | SIO B data | SIO B data |
+| `0xF6` | SIO A status/command | SIO A command |
+| `0xF7` | SIO B status/command | SIO B command |
+| `0xF8` | DMA status | DMA command |
+| `0xF9` | — | ROM enable latch: D0 = 1 enables, 0 disables |
+
+`0xF9` D0 is tied to RESET, so power-on/manual reset enables the boot ROM.
+The ROM is then banked out by firmware after boot. The CPU board uses Z80
+peripherals with Mode 2 vectored interrupts in a daisy chain: CTC has highest
+priority, then SIO, then DMA, then the FDC board. There is **no Intel 8259**
+[C].
+
+Source: TRM CPU module, port table and interrupt chain sections.
+
+## 3. FDC/printer board ports `0xE0–0xEF` [C]
+
+| Port | Read | Write |
+|---|---|---|
+| `0xE0` | Interrupt/status | PIO/printer control |
+| `0xE4` | WD1791 status | WD1791 command |
+| `0xE5` | WD1791 track | WD1791 track |
+| `0xE6` | WD1791 sector | WD1791 sector |
+| `0xE7` | WD1791 data | WD1791 data |
+| `0xE8` | — | Reset FDC (late boards only) [S] |
+| `0xEF` | — | Drive/side/density latch |
+
+`0xE0` status bits:
+
+| Bit | Meaning |
+|---|---|
+| D0 | FDC interrupt request: 1 = interrupting |
+| D1 | Two-sided diskette present |
+| D2 | Disk/door changed since select |
+| D3 | PRIME output; high→low resets printer |
+| D4 | Printer fault: 0 = fault |
+| D5 | Printer select: 0 = selected |
+| D6 | Paper empty: 1 = empty |
+| D7 | Printer busy: 1 = busy |
+
+`0xEF` write bits:
+
+| Bit | Meaning |
+|---|---|
+| D3–D0 | Drive select, **active low**; at least three bits must be high |
+| D6 | Side select: 1 = side 0, 0 = side 1 |
+| D7 | Density: 0 = FM/single, 1 = MFM/double |
+
+WD1791 DDEN semantics: DDEN = 1 selects single density, DDEN = 0 double
+density [C]. Double-density transfers must use DMA [C]; emulator v1 will
+model the data path functionally rather than cycle-exactly.
+
+Source: TRM FDC/printer board, port table and WD1791 register description;
+`M2_symbols.asm` for `0xEF` bits.
+
+## 4. Video/keyboard ports `0xFC–0xFF` [C]
+
+| Port | Read | Write |
+|---|---|---|
+| `0xFC` | Keyboard 8-bit code; read clears keyboard IRQ | 6845 CRTC address register |
+| `0xFD` | 6845 CRTC data | 6845 CRTC data |
+| `0xFE` | Clear RTC interrupt | — |
+| `0xFF` | Status register | Video/bank/NMI-control latch |
+
+`0xFF` write bits:
+
+| Bit | Meaning |
+|---|---|
+| D7 | 1 = video RAM at `0xF800–0xFFFF`; 0 = bank RAM |
+| D6 | 0 = video on; 1 = video off |
+| D5 | 1 = enable RTC interrupt |
+| D4 | 0 = 80 columns; 1 = 40 columns |
+| D3–D0 | Memory bank select (write-only) |
+
+`0xFF` read bits: D7 keyboard IRQ, D6 video disabled, D5 RTC enable,
+D4 80/40; D3–D0 are undefined/not readable.
+
+The keyboard is an intelligent serial device: an 8021 in the keyboard
+converts closures to 8-bit codes and clocks them into a shift register on
+the video card. Host input should inject those codes into `0xFC` and assert
+keyboard IRQ. Known examples: CAPS-A = `0xC1`, CAPS-1 = `0xB1`, CONTROL-1 =
+`0xA1` [S]. Full code map **[TBD]**.
+
+Source: TRM video/keyboard board port table, keyboard-unit theory of
+operation, and Eric Smith's hardware notes.
+
+## 5. Boot ROM and boot path [C]
+
+- Boot strap size: **2K**, `0x0000–0x07FF`, decoded across a 4K window [C].
+- Reset enables ROM via `0xF9` D0; firmware disables it after boot.
+- Power-on diagnostics print `CK ERROR`, `Z8 ERROR`, `MF ERROR` as applicable,
+  flush the keyboard, prompt `INSERT DISKETTE`, then read track 0.
+- Reconstructed v3 ROM reads **26 × 128-byte sectors from track 0 into
+  `0x0E00`**, checks `BOOT` at `0x1000` and `DIAG` at `0x1400`, calls
+  `0x1404`, then jumps to `0x1004` (TRSDOS).
+- ROM revisions differ: v1 has no hard-disk boot; v3/v4 have hard-disk boot
+  logic; v5 has no ROM checksum. Hard disk is out of scope for v1.
+
+Sources: TRM system/troubleshooting section; Eric Smith
+`trs80m2boot/boot_v3.asm`, `m2_cpu_roms/bootRomDiffs.txt`; trs80gp docs.
+The emulator may use a clean-room equivalent of this handoff as its Stage
+M2-1 bootstrap.
+
+## 6. Disk format [C]
+
+- 8" single-sided, double-density, 77 tracks, 26 sectors/track.
+- Track 0 is single density with **128-byte sectors**; tracks 1+ are MFM with
+  **256-byte sectors** (TRSDOS II also uses 512-byte sectors for tracks 1+).
+- Interleave is 5: physical sector order `1, 6, 11, 16, 21, 2, 7, ...`.
+- DMK/IMD are the practical preservation containers because they preserve
+  per-track density; exact density flags for our JV/DMK layer are **[TBD]**.
+
+Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
+
+## 7. Clock, video timing and wait states [C/S]
+
+- 8 MHz master divided to 4/2/1 MHz; 4 MHz is the normal CPU clock [C].
+- Video dot clock 12.48 MHz in 80-column mode, 6.24 MHz in 40-column mode;
+  character clock is 1.56 MHz / 0.78 MHz respectively [C].
+- RTC is derived from VSYNC/2: 30 Hz RTC (the latch description also allows
+  a 60 Hz selection) [C]. Keyboard IRQ is per received byte; RTC IRQ is
+  cleared by reading `0xFE`; both show in `0xFF` status.
+- Boot ROM requires one wait state per memory access when enabled; certain
+  memory configurations add one M1 wait [C]. Fine CRT/timing effects are
+  explicitly coarse in emulator v1; trs80gp itself warns that Model II timing
+  is incomplete.
+
+## 8. Open verification checklist
+
+- [ ] Full keyboard SHIFT/CAPS/CONTROL code table.
+- [ ] Character-generator glyph table and reverse-video semantics.
+- [ ] Exact DMK/IMD density/length flags for mixed-density track 0.
+- [ ] Reset values for `0xFF` video/bank latch.
+- [ ] Fine interrupt/timing behaviour against trs80gp traces.

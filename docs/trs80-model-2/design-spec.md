@@ -32,21 +32,22 @@ the Model II and is the behavioural oracle for timing/boot behaviour.
 
 - Passive-backplane machine: 8 proprietary (non-S-100) slots; CPU card,
   floppy-controller card, keyboard/video card and RAM card preinstalled.
-- CPU: **Zilog Z80A at 4 MHz** [C per Wikipedia/pski; re-verify exact
-  effective clock vs the Service Manual — [S]].
-- RAM: **32K or 64K** standard on the RAM card; architecture supports a
-  bank-switched upper 32K page (up to fifteen pages, 512K theoretical)
-  [C] — not enough card slots to actually populate it; banking v2 [TBD].
-- ROM: **no BIOS ROM** — only a small boot strap (size to confirm, ~2K expected; the dump is a
-  preservation artifact to source and commit base64 like the other ROMs,
-  per the policy above). The BIOS is loaded from the boot floppy, so the
-  emulator's first milestone needs a bootable disk image (see Stage M2-1's
-  clean-room sector approach).
+- CPU: **Zilog Z80A at 4 MHz** [C per TRM CPU module: an 8 MHz clock is
+  divided to 4/2/1 MHz, and normal operation requires the 4 MHz main clock].
+- RAM: **32K or 64K** standard on the RAM card; page 0 is `0x0000–0x7FFF`,
+  while `0x8000–0xFFFF` selects one of fifteen 32K pages via port `0xFF`
+  bits D3–D0 [C]. Banking beyond the base page is v2/out of scope here.
+- ROM: **no BIOS ROM** — a **2K boot strap** decoded in the low 4K window and
+  banked out by port `0xF9` D0 after boot [C per TRM and trs-80.com]. The
+  BIOS is loaded from track 0 of the boot floppy; see
+  `docs/trs80-model-2/port-tables.md` for the extracted boot path.
 - Video: 12" monochrome composite monitor, **80×24 text** (also 40×24
-  mode), lowercase-capable; 2K video RAM **bankable out of the Z80 space**
-  so the full 64K is usable as main RAM [C]. Character set differs from
-  Model I/III: math/currency symbols plus **30 line/box-drawing codes
-  (128–158)**; NO semigraphics cells and NO reverse video [C].
+  mode), lowercase-capable; 2K video RAM at `0xF800–0xFFFF` **bankable out
+  of the Z80 space** so the full 64K is usable as main RAM [C]. The character
+  generator is an 8×10 dot matrix with a **reverse-video bit (D7)** [C per
+  TRM video module]; the exact font/business-graphics table is [TBD] because
+  the old "128–158 only, no reverse video" claim conflicts with the hardware
+  and TRSDOS-II readback semantics.
 - Storage: single internal **8" Shugart SA-800** single-sided drive
   (spins continuously; irrelevant to emulation), up to 3 external
   drives; controller = **WD1791** double-density soft-sectored [C].
@@ -56,12 +57,14 @@ the Model II and is the behavioural oracle for timing/boot behaviour.
   [C] — the image layer must model mixed FM/MFM tracks (DMK or a new
   raw-format container; JV1/JV3 do not suffice).
 - I/O: **port-mapped**, not memory-mapped [C] — a bus inversion of the
-  Model I/III design. Two RS-232 ports, one Centronics parallel port
-  (separate rear PCB); **DMA** and vectored interrupts (Intel 8259-class
-  PIC [S]) — exact controllers/port assignments [TBD].
-- Keyboard: detachable capacitive unit (Keytronic, later Cherry capacitive)
-  with numeric keypad and two function keys, linked to the keyboard/video
-  card [C]; scan protocol [TBD — likely serial to the kbd/video card [S]].
+  Model I/III design. Two SIO channels (`0xF4–0xF7`), Z80 CTC (`0xF0–0xF3`),
+  Z80 DMA (`0xF8`), WD1791 FDC/printer board (`0xE0–0xEF`) and the
+  video/keyboard card (`0xFC–0xFF`) [C per TRM]. Interrupts are **Mode 2
+  vectored via a daisy chain**, not an Intel 8259 [C].
+- Keyboard: detachable 76-key capacitive unit with an 8021 microprocessor
+  that serialises 8-bit key codes to the video/keyboard card [C]. Host input
+  should therefore inject composed codes into the `0xFC` data path and
+  assert keyboard IRQ; the full SHIFT/CAPS/CONTROL code map is [TBD].
 - OS/software: TRSDOS II (v4.0+), Model II BASIC (PEEK/POKE deliberately
   absent [C]), third-party CP/M (Pickles & Trout; the Model II memory map
   is CP/M-compatible, BIOS on disk [C]). Model I/III software does NOT run
@@ -69,38 +72,46 @@ the Model II and is the behavioural oracle for timing/boot behaviour.
 
 ## 3. Memory map
 
-Flat 64K: boot ROM at the bottom, video RAM bankable, main RAM filling the
-space. Exact ROM/VRAM addresses and the banking register port are **[TBD]**
-until extracted from the Service Manual into a `port-tables.md` for this
-model (mirroring the Model III workflow that closed all Stage-1 TBDs
-against its 1981 TRM).
+Resolved from the TRM and Eric Smith's boot-ROM reconstruction; see
+`port-tables.md` for the extraction and sources.
+
+| Address | Meaning |
+|---|---|
+| `0x0000–0x0FFF` | Boot ROM window when `0xF9` D0 = 1; only `0x0000–0x07FF` is physically chip-selected [C] |
+| `0x0000–0x7FFF` | Base RAM / page 0 [C] |
+| `0x8000–0xFFFF` | Banked 32K pages 1–15, selected by `0xFF` D3–D0 [C] |
+| `0xF800–0xFFFF` | 2K video RAM when `0xFF` D7 = 1 [C] |
+
+Unmapped read behaviour remains **[S]** (we assume `0xFF`), and bank readback
+is not possible because `0xFF` D3–D0 are write-only [C].
 
 ## 4. Component design
 
 - **CPU**: reuse `z80/core.py` unchanged (4 MHz = different T/frame budget
   in the machine layer only).
-- **Bus**: new `model2/bus.py` — port I/O first-class, memory traps for
-  the bankable ROM/VRAM windows; unmapped reads 0xFF [S].
-- **Video**: 80×24 (and 40×24) cell grid; 2K VRAM; the 30 box-drawing
-  glyphs need a clean-room font table (same policy as the Model I MCM6674
-  font: derived/redrawn, copyright notice retained if borrowed).
-- **FDC**: new WD1791 personality beside the existing WD1793/1771 —
-  command overlaps are large but drive-ready/terminator-era behaviours
-  differ [S]; 8" media at 77/26, mixed-density track 0.
-- **Keyboard**: host frontend maps to the detachable keyboard's scan
-  protocol once recovered [TBD].
-- **DMA / PIC**: model functionally (cycle counts coarse [S]); which
-  physical chips is a Stage M2-0 documentation task [TBD].
+- **Bus**: new `model2/bus.py` — port I/O first-class; boot ROM window at
+  `0x0000–0x0FFF` gated by `0xF9` D0, VRAM overlay at `0xF800–0xFFFF` gated
+  by `0xFF` D7, unmapped reads 0xFF [S].
+- **Video**: 80×24 (and 40×24) cell grid; 2K VRAM; the character ROM/font
+  needs a clean-room table (same policy as the Model I MCM6674 font) [TBD].
+- **FDC**: new WD1791 personality beside the existing WD1793/1771, using
+  ports `0xE4–0xE7`, `0xE0` status and `0xEF` drive/side/density latch [C];
+  8" media at 77/26, FM 128-byte track 0 and MFM 256/512-byte tracks 1+ [C].
+- **Keyboard**: host frontend injects 8-bit serial codes into `0xFC` and
+  raises keyboard IRQ; full code map [TBD].
+- **DMA / CTC / SIO / PIC**: functional IM2 daisy-chain model only; fine
+  cycle timing is explicitly coarse in v1 [C for chip set; S for timing].
 - **Frontend**: the existing Tk pattern; 80-column needs the width-flexible
   cell grid already proven by MODSEL rendering.
 
 ## 5. Implementation stages
 
-1. **M2-0 — curation**: Service Manual/TRM, boot-strap ROM dump (sourced
-   from preservation archives and committed base64, per the policy above),
-   clean-room font, port-tables extraction, and TRSDOS-II / CP/M system-disk
-   images sourced from preservation archives (trs-80.com, archive.org),
-   checksum-verified and committed to the repo.
+1. **M2-0 — curation**: TRM/OCR, boot-strap ROM reconstruction and port-table
+   extraction are complete in `port-tables.md` and `resources/trs80-model-2.md`.
+   Still open inside M2-0: full keyboard code map, clean-room font table, and
+   exact DMK/IMD density flags for mixed-density track 0. ROM/system-disk
+   preservation images are sourced from archives and checksum-verified per
+   the policy above.
 2. **M2-1 — bus + boot**: port I/O, boot ROM, synthetic clean-room boot
    sector on a mixed-density 8" image (the MINIDOS method, adapted to
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
