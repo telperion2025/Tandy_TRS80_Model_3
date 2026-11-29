@@ -9,6 +9,7 @@ Usage:
     python3 -m tests.test_model4 boot
     python3 -m tests.test_model4 opreg
 """
+import hashlib
 import os
 import sys
 
@@ -154,10 +155,12 @@ def test_fast_clock_and_render_helpers():
           model4_layout(True, True) == (40, 16, 8, 640))
     check("64-column fallback matches Model III",
           model4_layout(False, False) == (64, 10, 15, 640))
-    check("inverse text decodes from 0xC0-0xFE",
-          decode_cell(0xC1, inverse=True) == ("text", "A"))
-    check("graphics still decode in inverse mode",
-          decode_cell(0x81, inverse=True)[0] == "graphics")
+    check("inverse text decodes across 0x80-0xFE",
+          decode_cell(0xC1, inverse=True) == ("text", "A") and
+          decode_cell(0xD4, inverse=True) == ("text", "T") and
+          decode_cell(0xB8, inverse=True) == ("text", "8"))
+    check("inverse mode replaces semigraphics with text",
+          decode_cell(0x81, inverse=True)[0] == "blank")
 
     m.bus.port_out(0x84, 0x02)          # map 2: both pages at 0xF800
     m.bus.write(0xF800, 0x5A)          # page 0, offset 0
@@ -259,6 +262,40 @@ def test_preserved_cpm_boot():
           repr(screen[-160:]))
 
 
+def test_preserved_montezuma_cpm_boot():
+    print("preserved Model 4 Montezuma CP/M 2.2 boot:")
+    rom = load_rom(os.path.join(ROOT, "roms", "model4.rom.b64"))
+    disk_path = os.path.join(ROOT, "disks",
+                             "cpm-2.2-montezuma-model4.dmk")
+    with open(disk_path, "rb") as fh:
+        digest = hashlib.sha256(fh.read()).hexdigest()
+    check("Montezuma disk fingerprint",
+          digest == "a4b190f382011795dad9bd6c9800f7414859833d936663339d867fc748b12317",
+          digest)
+
+    m = Model4(rom, fdc=True)
+    m.bus.fdc.index_period = 10_000
+    m.bus.fdc.index_width = 500
+    m.mount_disk(0, load_image(disk_path))
+    for _ in range(150):
+        m.run_frames(1)
+    screen = model4_screen_text(m.bus)
+    check("Montezuma CP/M reaches the A prompt",
+          "Montezuma Micro/JBO" in screen and screen.strip().endswith("A>"),
+          repr(screen[-160:]))
+    check("Montezuma inverse-video banner renders as text",
+          "TRS-80 Model 4 64k CP/M vers 2.2" in screen,
+          repr(screen[:120]))
+
+    m.type_line("DIR", settle_frames=2)
+    for _ in range(500):
+        m.run_frames(1)
+    screen = model4_screen_text(m.bus)
+    check("Montezuma CP/M runs a disk command",
+          "CONFIG   COM" in screen and "MBASIC   COM" in screen
+          and screen.strip().endswith("A>"), repr(screen[-200:]))
+
+
 def test_synthetic_rom_and_disk():
     print("clean-room Model 4 ROM and disk:")
     rom_path = os.path.join(ROOT, "roms", "model4-synthetic.rom.b64")
@@ -336,6 +373,7 @@ TESTS = {
     "fast": test_fast_clock_and_render_helpers,
     "dos": test_preserved_dos_boot,
     "cpm": test_preserved_cpm_boot,
+    "cpm22": test_preserved_montezuma_cpm_boot,
     "synthrom": test_synthetic_rom_and_disk,
     "state": test_state_roundtrip,
     "keys": test_frontend_key_mapping,

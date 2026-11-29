@@ -129,11 +129,12 @@ page-0/page-1 order at `0xF800`.
    pair in `machine/model4_synthetic.py` provides a portable Model 4 bootstrap
    and is covered by `tests/test_model4.py synthrom`; only exact WD1773
    step/precomp timing remains open.
-5. **M4-4 — CP/M (COMPLETE for curated CP/M 3)**: the curated CP/M 3 image
-   boots to `A>`, runs `DIR` and executes the on-disk `DATE.COM` application,
-   returning to the prompt; all three checks are in `tests/test_model4.py cpm`.
-   ZEXDOC/ZEXALL also pass through the repo's CP/M harness at the CPU level.
-   Montezuma CP/M 2.2 remains an optional follow-on, not an M4 gate.
+5. **M4-4 — CP/M (COMPLETE)**: the curated CP/M 3 image boots to `A>`, runs
+   `DIR` and executes the on-disk `DATE.COM` application, returning to the
+   prompt (`tests/test_model4.py cpm`). The preserved Montezuma CP/M 2.2
+   system disk also boots to `A>`, renders its inverse-video banner and runs
+   `DIR` (`tests/test_model4.py cpm22`). ZEXDOC/ZEXALL pass through the repo's
+   CP/M harness at the CPU level.
 
 ## 6. Acceptance targets
 

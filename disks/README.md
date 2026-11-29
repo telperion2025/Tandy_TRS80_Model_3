@@ -60,14 +60,16 @@ synthetic media.
 These development references were curated for the Model 4 stages. Their
 boot sectors were checked with `machine.disk.load_image`: both DOS disks
 begin `3e 86 d3 84` (`LD A,86H; OUT (84H),A`), which maps out the ROM and
-selects map 2 / 80-column video. The CP/M disk boots through its `0x8100`
-bootstrap without touching port `0x84`.
+selects map 2 / 80-column video. The CP/M 3 disk boots through its `0x8100`
+bootstrap without touching port `0x84`; Montezuma CP/M 2.2 selects OPREG
+`0x8E` (map 2, 80 columns and inverse video) before printing its banner.
 
 | File | SHA-256 | MD5 | Source |
 |---|---|---|---|
 | `trsdos-6.02.01-ar-set1.dmk` | `d9ec1ff08d61bbe186af176b01c4d906558b1d41bf3bca3396401a8174ff5c54` | `9c44a80771790062d52988ddf856ca74` | trs-80.com `td4v621b.zip`, Set 1 “Best Image” |
 | `lsdos-6.03.01-1h-set1.dmk` | `803dcda15e6b21348f469060412a48482fd9a08d7f6eff30f7828c358a172ceb` | `6383bc6d805efc4c9fe588cf50b78d5b` | trs-80.com `ld631h4o.zip`, Set 1 “Best Image” |
 | `cpm-plus-3.0-model4-1.dsk` | `d2139c9e7e6785bdc992e23e3c5c7c5520fc2d73a5b4ccea0f9078e09f16580b` | `dd63108bf3ab5b7aac7b1ab7e8fcca0e` | TRS-80 Archives `cpmpls3.zip`, `DRCPM-1.DSK` |
+| `cpm-2.2-montezuma-model4.dmk` | `a4b190f382011795dad9bd6c9800f7414859833d936663339d867fc748b12317` | `ce8360444399668a254b7c9eb7a368df` | TRS-80 4P archives `cpmb222.zip`, `CPMb222.dsk` |
 
 `model4-synthetic.dsk` is the portable Model 4 alternative. Its 256-byte boot
 sector builds a clean 80-column disk monitor, answers `DIR`, and is loaded by

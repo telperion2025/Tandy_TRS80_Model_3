@@ -51,7 +51,9 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   text helper follows both maps.
 - The curated CP/M 3 image boots to `A>` after the date/time prompts, runs
   `DIR` and executes the on-disk `DATE.COM` application
-  (`tests/test_model4.py cpm`). Wiring `DR` as a plain latch even while the
+  (`tests/test_model4.py cpm`). The preserved Montezuma CP/M 2.2 disk boots
+  to `A>`, renders its inverse-video banner and runs `DIR`
+  (`tests/test_model4.py cpm22`). Wiring `DR` as a plain latch even while the
   WD1793 is BUSY fixed the bootstrap's overlapping seek loads.
 - A clean-room Model 4 ROM (`roms/model4-synthetic.rom.b64`) and JV3 disk
   (`disks/model4-synthetic.dsk`) boot end-to-end without preserved code: the

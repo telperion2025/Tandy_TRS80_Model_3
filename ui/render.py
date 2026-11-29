@@ -57,10 +57,10 @@ def decode_cell(code: int, inverse: bool = False) -> tuple[str, object]:
     Returns ``('text', str)``, ``('block', '')``, ``('graphics', rows)`` or
     ``('blank', '')``.  Codes 0x80-0xFF are graphics cells; 0x80 is simply
     the all-clear pattern and 0xC0-0xFF alias 0x80-0xBF.  On the Model 4
-    with OPREG INVERSE set, bit 7 selects inverse text instead, so 0xC0-0xFE
-    decode as the visible ASCII characters 0x40-0x7E.  [C]
+    with OPREG INVERSE set, bit 7 selects inverse text for the whole range,
+    so 0x80-0xFE decode as the visible ASCII characters 0x00-0x7E.  [C]
     """
-    if inverse and code >= 0xC0:
+    if inverse and code >= 0x80:
         char = code & 0x7F
         if 0x20 <= char < 0x7F:
             return "text", chr(char)
