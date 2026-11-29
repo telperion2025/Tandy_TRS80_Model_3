@@ -110,8 +110,12 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
    compatibility clock at 2.0275 MHz / 25 Hz so the unchanged tests' frame
    timing and key-scan cadence hold; FAST switching is prepared but is
    exercised in M4-2.
-3. **M4-2 — 4 MHz + 80×24 + banking**: `0x84` bit 2 video mode, second VRAM
-   page, 80-column render, 128K bank tests (LDOS 6 `MEMORY`-style probe).
+3. **M4-2 — 4 MHz + 80×24 + banking (core COMPLETE)**: FAST switches the
+   frame/RTC timing, `0x84` bit 2 selects the 80×24 geometry in
+   `ui/render.py` and `ui/tk_frontend.py`, map 2 exposes the two 1K VRAM
+   pages contiguously per the TRM/xtrs, and 128K bank-copy commands are
+   covered by `tests/test_model4.py`. The trs80gp reversed-page variant of
+   map 2 remains `[TBD]` until LS-DOS 6 can validate it in M4-3.
 4. **M4-3 — WD1770 floppy**: synthetic-disk boot through the real ROM
    (MINIDOS method), then TRSDOS 6 / LS-DOS 6.3 boot from the preserved system-disk image.
 5. **M4-4 — CP/M**: CP/M 3 boots to `A>`; Montezuma CP/M 2.2 optional.

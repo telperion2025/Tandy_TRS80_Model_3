@@ -33,8 +33,14 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   suites against `Model4` by swapping the imported machine symbols; the
   only text adjustment is the ROM's `Cass ?` spelling in the harness.
 - Verify with `python3 -m tests.test_model4` and
-  `python3 -m tools.run_m4_acceptance all`. Native 80×24, FAST and real DOS
-  boots remain M4-2/M4-3/M4-4 work.
+  `python3 -m tools.run_m4_acceptance all`.
+
+**M4-2 (FAST clock + 80×24 core): COMPLETE.**
+
+- `0xEC` FAST switches `Model4` to 4.05504 MHz frames (81100 T) and a 60 Hz
+  RTC; `ui/render.py` adds the 640×192 / 8×8 80-column geometry, MODSEL's
+  40-column layout, inverse-text decoding and the map-2 2K page view, and
+  `ui/tk_frontend.py --model m4` draws it. Real DOS boots remain M4-3/M4-4.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 
@@ -287,7 +293,8 @@ and host-key coverage; external trs80gp timing cross-check complete.**
   `python3 -m ui.tk_frontend --model m4`, or
   `python3 -m ui.tk_frontend --model m1 --level level2` (`--level level1`,
   `--ei`, `--fdc`, `--rom`, `--scale` and `--no-boot` are also available).
-  Model 4 currently renders through the 64×16 compatibility grid.
+  Model 4 starts in the 64×16 compatibility grid and switches to 80×24 when
+  software sets OPREG bit 2.
 - `tests/test_stage6_frontend.py` — headless acceptance: key-map/rendering
   helpers, plus real-ROM boots, host typing, CSAVE → CAS/WAV → CLOAD → LIST for
   both models, MODSEL views, save-state round trips, and printer/sound capture

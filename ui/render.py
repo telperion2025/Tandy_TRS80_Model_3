@@ -17,6 +17,13 @@ MODEL3_WIDTH = SCREEN_COLS * 10          # 640
 MODEL3_HEIGHT = SCREEN_ROWS * 15         # 240
 MODEL3_CELL_H = 15
 
+# Model 4 native text mode: 80x24 cells in a 640x192 raster. The 64x16
+# compatibility mode reuses the Model III grid above. [C/S]
+MODEL4_80_COLS = 80
+MODEL4_80_ROWS = 24
+MODEL4_WIDTH = MODEL4_80_COLS * 8        # 640
+MODEL4_HEIGHT = MODEL4_80_ROWS * 8       # 192
+
 
 def bits_to_ppm(rows, scale: int = 1, *,
                 foreground: tuple[int, int, int] = (0, 0, 0),
@@ -44,13 +51,20 @@ def bits_to_ppm(rows, scale: int = 1, *,
     return bytes(out)
 
 
-def decode_cell(code: int) -> tuple[str, object]:
+def decode_cell(code: int, inverse: bool = False) -> tuple[str, object]:
     """Classify one TRS-80 display byte.
 
     Returns ``('text', str)``, ``('block', '')``, ``('graphics', rows)`` or
     ``('blank', '')``.  Codes 0x80-0xFF are graphics cells; 0x80 is simply
-    the all-clear pattern and 0xC0-0xFF alias 0x80-0xBF.  [C]
+    the all-clear pattern and 0xC0-0xFF alias 0x80-0xBF.  On the Model 4
+    with OPREG INVERSE set, bit 7 selects inverse text instead, so 0xC0-0xFE
+    decode as the visible ASCII characters 0x40-0x7E.  [C]
     """
+    if inverse and code >= 0xC0:
+        char = code & 0x7F
+        if 0x20 <= char < 0x7F:
+            return "text", chr(char)
+        return "blank", ""
     if 0x20 <= code < 0x7F:
         return "text", chr(code)
     if 0x01 <= code <= 0x1F:
@@ -83,3 +97,28 @@ def model3_cell_rects(row: int, col: int, code: int, cell_w: int,
                               row * cell_h + gy * sq_h,
                               sq_w, sq_h))
     return rects
+
+
+def model4_layout(width_80: bool = True,
+                  modsel: bool = False) -> tuple[int, int, int, int]:
+    """Return ``(cols, cell_w, cell_h, total_w)`` for a Model 4 mode.
+
+    80-column mode uses 8x8 cells; 40 columns doubles their width.  Calling
+    with ``width_80=False`` simply returns the Model III 64/32-column grid.
+    """
+    if not width_80:
+        return model3_layout(modsel)
+    cols = MODEL4_80_COLS // 2 if modsel else MODEL4_80_COLS
+    return cols, MODEL4_WIDTH // cols, 8, MODEL4_WIDTH
+
+
+def model4_vram_bytes(bus) -> bytes:
+    """Visible VRAM bytes for the current Model 4 memory map.
+
+    Maps 0/1 expose one 1K page at ``0x3C00`` (selected by OPREG bit 7);
+    map 2 exposes both 1K pages contiguously at ``0xF800``.  ``bus.vram``
+    remains the active single page for the Model III-compatible draw path.
+    """
+    if getattr(bus, "map_sel", 0) == 2 and hasattr(bus, "vram_pages"):
+        return b"".join(bytes(page) for page in bus.vram_pages)
+    return bytes(getattr(bus, "vram", b""))

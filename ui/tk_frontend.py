@@ -12,8 +12,8 @@ Run one of:
 Model I uses its real 384x192 dot raster.  Model III is drawn from the
 64x16 character grid (with real 2x3 graphics squots and MODSEL latching),
 because that machine has no separate pixel framebuffer in the core yet.
-Model 4 currently uses that same grid in its Model III compatibility mode;
-native 80x24 rendering is a later stage.
+Model 4 starts in that same 64x16 compatibility grid and switches to the
+80x24 cell renderer when OPREG bit 2 is set.
 
 Host keys map through :mod:`ui.keymap`: letters/punctuation go through the
 ROM shift tables, Escape is BREAK, Home/Clear is CLEAR, and the arrow keys,
@@ -28,7 +28,11 @@ from tkinter import filedialog, messagebox, simpledialog
 
 from .frontend import FrontendController
 from .keymap import MODIFIER_KEYSYMS, keysym_to_trs, normalise_model
-from .render import MODEL3_WIDTH, decode_cell, model3_cell_rects, model3_layout
+from .render import (
+    MODEL3_HEIGHT, MODEL3_WIDTH, MODEL4_HEIGHT, MODEL4_WIDTH,
+    decode_cell, model3_cell_rects, model3_layout, model4_layout,
+    model4_vram_bytes,
+)
 
 
 class TRS80App(tk.Tk):
@@ -56,7 +60,11 @@ class TRS80App(tk.Tk):
         if self.controller.model == 1:
             width, height = 384 * self.scale, 192 * self.scale
         else:
-            width, height = MODEL3_WIDTH * self.scale, 240 * self.scale
+            height = MODEL3_HEIGHT
+            if (self.controller.model == 4 and
+                    getattr(self.controller.machine.bus, "width_80", False)):
+                height = MODEL4_HEIGHT
+            width, height = MODEL3_WIDTH * self.scale, height * self.scale
         frame = tk.Frame(self, bg="#202020")
         frame.pack(fill=tk.BOTH, expand=True)
         self.canvas = tk.Canvas(frame, width=width, height=height,
@@ -138,7 +146,55 @@ class TRS80App(tk.Tk):
                 self._photo = tk.PhotoImage(data=data)
                 self.canvas.create_image(0, 0, anchor="nw", image=self._photo)
             return
+        bus = self.controller.machine.bus
+        width80 = (self.controller.model == 4 and
+                   bool(getattr(bus, "width_80", False)))
+        width = MODEL4_WIDTH if width80 else MODEL3_WIDTH
+        height = MODEL4_HEIGHT if width80 else MODEL3_HEIGHT
+        geometry = (width * self.scale, height * self.scale)
+        if getattr(self, "_canvas_geometry", None) != geometry:
+            self.canvas.config(width=geometry[0], height=geometry[1])
+            self._canvas_geometry = geometry
+        if width80:
+            self._draw_model4()
+            return
         self._draw_model3()
+
+    def _draw_model4(self) -> None:
+        bus = self.controller.machine.bus
+        modsel = bool(getattr(bus, "modsel", False))
+        inverse = bool(getattr(bus, "inverse_video", False))
+        cols, cell_w, cell_h, _ = model4_layout(width_80=True, modsel=modsel)
+        cell_w *= self.scale
+        cell_h *= self.scale
+        font = ("Menlo", max(8, cell_h - 2))
+        vram = model4_vram_bytes(bus)
+        stride = 80                     # 80-column VRAM rows are 80 bytes
+        for row in range(24):
+            base = row * stride
+            for col in range(cols):
+                code = vram[base + col] if base + col < len(vram) else 0x00
+                kind, payload = decode_cell(code, inverse=inverse)
+                x, y = col * cell_w, row * cell_h
+                if kind == "graphics":
+                    for rx, ry, rw, rh in model3_cell_rects(
+                            row, col, code, cell_w, cell_h):
+                        self.canvas.create_rectangle(
+                            rx, ry, rx + rw, ry + rh, fill="black",
+                            outline="black")
+                elif kind == "text":
+                    if inverse and code >= 0xC0:
+                        self.canvas.create_rectangle(
+                            x, y, x + cell_w, y + cell_h, fill="black",
+                            outline="black")
+                        fill = "white"
+                    else:
+                        fill = "black"
+                    self.canvas.create_text(x + cell_w // 2, y + cell_h // 2,
+                                            text=payload, font=font, fill=fill)
+                elif kind == "block":
+                    self.canvas.create_rectangle(x, y, x + cell_w, y + cell_h,
+                                                 fill="black", outline="black")
 
     def _draw_model3(self) -> None:
         bus = self.controller.machine.bus

@@ -18,6 +18,10 @@ sys.path.insert(0, ROOT)
 from machine.model4 import Model4, load_rom  # noqa: E402
 from ui.frontend import FrontendController   # noqa: E402
 from ui.keymap import normalise_model        # noqa: E402
+from ui.render import (                      # noqa: E402
+    MODEL4_HEIGHT, MODEL4_WIDTH, decode_cell, model4_layout,
+    model4_vram_bytes,
+)
 
 FAILURES = []
 
@@ -127,6 +131,38 @@ def test_128k_banking():
           bus.memory[0] == 0xA5 and bus.memory[0x7FFF] == 0xA5)
 
 
+def test_fast_clock_and_render_helpers():
+    print("FAST clock and 80-column render helpers:")
+    m = bare_machine()
+    m.bus.port_out(0xEC, 0x40)
+    t0 = m._t
+    m.run_frames(1)
+    check("FAST advances 81100 T per frame", m._t - t0 == 81100,
+          str(m._t - t0))
+    check("FAST RTC period is 60 Hz", m.rtc_period == 67584)
+    m.bus.port_out(0xEC, 0x00)
+    check("compatibility frame length restored after clear",
+          m.frame_tstates == 40550)
+
+    check("80x24 geometry", (MODEL4_WIDTH, MODEL4_HEIGHT) == (640, 192))
+    check("80-column layout", model4_layout(True, False) == (80, 8, 8, 640))
+    check("40-column MODSEL layout",
+          model4_layout(True, True) == (40, 16, 8, 640))
+    check("64-column fallback matches Model III",
+          model4_layout(False, False) == (64, 10, 15, 640))
+    check("inverse text decodes from 0xC0-0xFE",
+          decode_cell(0xC1, inverse=True) == ("text", "A"))
+    check("graphics still decode in inverse mode",
+          decode_cell(0x81, inverse=True)[0] == "graphics")
+
+    m.bus.port_out(0x84, 0x02)          # map 2: both pages at 0xF800
+    m.bus.write(0xF800, 0x5A)          # page 0, offset 0
+    m.bus.write(0xFC00, 0xA5)          # page 1, offset 0
+    data = model4_vram_bytes(m.bus)
+    check("map 2 exposes both 1K pages", len(data) == 0x800 and
+          data[0] == 0x5A and data[0x400] == 0xA5)
+
+
 def test_state_roundtrip():
     print("Model 4 save states:")
     m = bare_machine()
@@ -164,6 +200,7 @@ TESTS = {
     "opreg": test_opreg_map_switching,
     "bits": test_opreg_bits_and_ports,
     "bank": test_128k_banking,
+    "fast": test_fast_clock_and_render_helpers,
     "state": test_state_roundtrip,
     "keys": test_frontend_key_mapping,
 }
