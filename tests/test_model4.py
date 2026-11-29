@@ -15,6 +15,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from machine.disk import load_image          # noqa: E402
 from machine.model4 import Model4, load_rom  # noqa: E402
 from ui.frontend import FrontendController   # noqa: E402
 from ui.keymap import normalise_model        # noqa: E402
@@ -163,6 +164,26 @@ def test_fast_clock_and_render_helpers():
           data[0] == 0x5A and data[0x400] == 0xA5)
 
 
+def test_preserved_dos_boot():
+    print("preserved Model 4 DOS boot:")
+    rom = load_rom(os.path.join(ROOT, "roms", "model4.rom.b64"))
+    for name, opreg, map_sel in (
+            ("trsdos-6.02.01-ar-set1.dmk", 0x86, 2),
+            ("lsdos-6.03.01-1h-set1.dmk", 0x87, 3)):
+        m = Model4(rom, fdc=True)
+        m.bus.fdc.index_period = 10_000
+        m.bus.fdc.index_width = 500
+        m.mount_disk(0, load_image(os.path.join(ROOT, "disks", name)))
+        for _ in range(200):
+            m.run_frames(1)
+        screen = m.video.screen_text()
+        check(f"{name} reaches the date prompt",
+              "Date MM/DD/YY" in screen, repr(screen[-100:]))
+        check(f"{name} maps the ROM out via OPREG",
+              m.bus.opreg == opreg and m.bus.map_sel == map_sel,
+              hex(m.bus.opreg))
+
+
 def test_state_roundtrip():
     print("Model 4 save states:")
     m = bare_machine()
@@ -201,6 +222,7 @@ TESTS = {
     "bits": test_opreg_bits_and_ports,
     "bank": test_128k_banking,
     "fast": test_fast_clock_and_render_helpers,
+    "dos": test_preserved_dos_boot,
     "state": test_state_roundtrip,
     "keys": test_frontend_key_mapping,
 }

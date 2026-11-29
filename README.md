@@ -40,7 +40,14 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
 - `0xEC` FAST switches `Model4` to 4.05504 MHz frames (81100 T) and a 60 Hz
   RTC; `ui/render.py` adds the 640×192 / 8×8 80-column geometry, MODSEL's
   40-column layout, inverse-text decoding and the map-2 2K page view, and
-  `ui/tk_frontend.py --model m4` draws it. Real DOS boots remain M4-3/M4-4.
+  `ui/tk_frontend.py --model m4` draws it.
+
+**M4-3 (preserved DOS boot): IN PROGRESS.**
+
+- With `--fdc`, the curated TRSDOS 6.02.01 and LS-DOS 6.03.01 images boot
+  through the real Model 4 ROM to the `Date MM/DD/YY ?` prompt (OPREG `0x86`
+  / `0x87`). Reaching a DOS command prompt, WD1773-specific timing and the
+  CP/M 3 `A>` path are still open.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 
