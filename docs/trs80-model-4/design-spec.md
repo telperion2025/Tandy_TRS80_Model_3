@@ -116,13 +116,14 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
    pages contiguously per the TRM/xtrs, and 128K bank-copy commands are
    covered by `tests/test_model4.py`. The trs80gp reversed-page variant of
    map 2 remains `[TBD]` until LS-DOS 6 can validate it in M4-3.
-4. **M4-3 — WD1770 floppy (IN PROGRESS)**: synthetic-disk boot through the
-   real ROM (MINIDOS method) is covered by the unchanged Stage 4 suite, and
-   the preserved TRSDOS 6.02.01 / LS-DOS 6.03.01 images now boot to their
-   `Date MM/DD/YY ?` prompt with the inherited WD1793 port law (OPREG `0x86`
-   map 2 and `0x87` map 3 respectively). Reaching the DOS command prompt,
-   WD1773-specific step/precomp timing and the synthetic DOS equivalent are
-   still open.
+4. **M4-3 — WD177x floppy (IN PROGRESS)**: synthetic-disk boot through the
+   real ROM (MINIDOS method) is covered by the unchanged Stage 4 suite. The
+   preserved TRSDOS 6.02.01 / LS-DOS 6.03.01 images boot through the inherited
+   WD1793 port law, accept `01/01/80` (plus `12:00:00` for LS-DOS) and reach
+   `TRSDOS Ready` / `LS-DOS Ready`; `tests/test_model4.py dos` verifies this.
+   The inherited WD1793 law is sufficient for these DOS boots. WD1773-specific
+   step/precomp timing, a synthetic Model 4 DOS disk and the CP/M 3 `A>` path
+   are still open.
 5. **M4-4 — CP/M**: CP/M 3 boots to `A>`; Montezuma CP/M 2.2 optional.
 
 ## 6. Acceptance targets

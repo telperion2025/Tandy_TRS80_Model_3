@@ -45,9 +45,11 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
 **M4-3 (preserved DOS boot): IN PROGRESS.**
 
 - With `--fdc`, the curated TRSDOS 6.02.01 and LS-DOS 6.03.01 images boot
-  through the real Model 4 ROM to the `Date MM/DD/YY ?` prompt (OPREG `0x86`
-  / `0x87`). Reaching a DOS command prompt, WD1773-specific timing and the
-  CP/M 3 `A>` path are still open.
+  through the real Model 4 ROM, accept `01/01/80` (plus `12:00:00` for LS-DOS)
+  and reach `TRSDOS Ready` / `LS-DOS Ready`. TRSDOS stays in map 2 (OPREG
+  `0x86`); LS-DOS switches to map 3 (OPREG `0x87`) after setup. The 80×24
+  text helper follows both maps. WD1773-specific timing and the CP/M 3 `A>`
+  path remain open.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 

@@ -195,6 +195,10 @@ class FrontendController:
 
     # -------------------------------------------------------------- display
     def screen_text(self) -> str:
+        bus = self.machine.bus
+        if self.model == 4 and getattr(bus, "width_80", False):
+            from .render import model4_screen_text
+            return model4_screen_text(bus)
         return self.machine.video.screen_text()
 
     def screen_text_32(self) -> str:

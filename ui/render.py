@@ -116,9 +116,36 @@ def model4_vram_bytes(bus) -> bytes:
     """Visible VRAM bytes for the current Model 4 memory map.
 
     Maps 0/1 expose one 1K page at ``0x3C00`` (selected by OPREG bit 7);
-    map 2 exposes both 1K pages contiguously at ``0xF800``.  ``bus.vram``
-    remains the active single page for the Model III-compatible draw path.
+    map 2 exposes both 1K pages contiguously at ``0xF800``.  Native 80-column
+    software (TRSDOS 6 / LS-DOS 6) keeps drawing from both pages even when it
+    later switches to map 3, so ``width_80`` selects the full 2K view too.
+    ``bus.vram`` remains the active single page for the Model III draw path.
     """
-    if getattr(bus, "map_sel", 0) == 2 and hasattr(bus, "vram_pages"):
+    if hasattr(bus, "vram_pages") and (
+            getattr(bus, "map_sel", 0) == 2 or
+            getattr(bus, "width_80", False)):
         return b"".join(bytes(page) for page in bus.vram_pages)
     return bytes(getattr(bus, "vram", b""))
+
+
+def model4_screen_text(bus) -> str:
+    """Non-empty 80x24 text lines from the active Model 4 VRAM pages.
+
+    Graphics and inverse-control bytes render as spaces, matching the
+    Model III text-view convention and keeping assertions readable.  [S]
+    """
+    data = model4_vram_bytes(bus)
+    inverse = bool(getattr(bus, "inverse_video", False))
+    lines = []
+    for row in range(MODEL4_80_ROWS):
+        chars = []
+        for col in range(MODEL4_80_COLS):
+            pos = row * MODEL4_80_COLS + col
+            if pos >= len(data):
+                break
+            kind, payload = decode_cell(data[pos], inverse=inverse)
+            chars.append(payload if kind == "text" else " ")
+        lines.append("".join(chars).rstrip())
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines)

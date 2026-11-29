@@ -21,7 +21,7 @@ from ui.frontend import FrontendController   # noqa: E402
 from ui.keymap import normalise_model        # noqa: E402
 from ui.render import (                      # noqa: E402
     MODEL4_HEIGHT, MODEL4_WIDTH, decode_cell, model4_layout,
-    model4_vram_bytes,
+    model4_screen_text, model4_vram_bytes,
 )
 
 FAILURES = []
@@ -167,21 +167,37 @@ def test_fast_clock_and_render_helpers():
 def test_preserved_dos_boot():
     print("preserved Model 4 DOS boot:")
     rom = load_rom(os.path.join(ROOT, "roms", "model4.rom.b64"))
-    for name, opreg, map_sel in (
-            ("trsdos-6.02.01-ar-set1.dmk", 0x86, 2),
-            ("lsdos-6.03.01-1h-set1.dmk", 0x87, 3)):
+    cases = (
+        ("trsdos-6.02.01-ar-set1.dmk", 0x86, 2, "TRSDOS Ready", None),
+        ("lsdos-6.03.01-1h-set1.dmk", 0x87, 3, "LS-DOS Ready", "12:00:00"),
+    )
+    for name, opreg, map_sel, ready, time_answer in cases:
         m = Model4(rom, fdc=True)
         m.bus.fdc.index_period = 10_000
         m.bus.fdc.index_width = 500
         m.mount_disk(0, load_image(os.path.join(ROOT, "disks", name)))
         for _ in range(200):
             m.run_frames(1)
-        screen = m.video.screen_text()
+        screen = model4_screen_text(m.bus)
         check(f"{name} reaches the date prompt",
               "Date MM/DD/YY" in screen, repr(screen[-100:]))
         check(f"{name} maps the ROM out via OPREG",
               m.bus.opreg == opreg and m.bus.map_sel == map_sel,
               hex(m.bus.opreg))
+
+        m.type_line("01/01/80", settle_frames=2)
+        for _ in range(250):
+            m.run_frames(1)
+        if time_answer:
+            screen = model4_screen_text(m.bus)
+            check(f"{name} asks for the time",
+                  "Time HH:MM:SS" in screen, repr(screen[-100:]))
+            m.type_line(time_answer, settle_frames=2)
+            for _ in range(250):
+                m.run_frames(1)
+        screen = model4_screen_text(m.bus)
+        check(f"{name} reaches its command prompt",
+              ready in screen, repr(screen[-140:]))
 
 
 def test_state_roundtrip():
