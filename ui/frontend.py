@@ -17,12 +17,17 @@ from media import (
     wav_to_transitions,
 )
 from model1.machine import Model1, load_rom as load_model1_rom
+from model2.disk import load_image as load_model2_disk
+from model2.machine import Model2, load_rom as load_model2_rom
+from model2.synthetic import BOOT_ROM as MODEL2_SYNTHETIC_ROM
+from model2.synthetic import make_synthetic_boot_disk
 from state import load_file, save_file
 
 from .keymap import MATRICES, char_to_trs, normalise_model
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ROMS = {
+    (2, None): ROOT / "roms" / "model2-synthetic.rom.b64",
     (3, None): ROOT / "roms" / "model3.rom.b64",
     (4, None): ROOT / "roms" / "model4.rom.b64",
     (1, "level1"): ROOT / "roms" / "model1_level1.rom.b64",
@@ -39,6 +44,7 @@ class FrontendController:
 
     def __init__(self, model: int | str = 3, level: str = "level2", *,
                  rom_path: str | os.PathLike[str] | None = None,
+                 disk_path: str | os.PathLike[str] | None = None,
                  ei: bool = False, fdc: bool = False,
                  ram_size: int | None = None, bit_rate: int | None = None,
                  boot: bool = True):
@@ -51,9 +57,11 @@ class FrontendController:
         self.ram_size = ram_size
         self.rom_path = (Path(rom_path) if rom_path is not None
                          else DEFAULT_ROMS[(self.model, self.level)])
+        self.disk_path = Path(disk_path) if disk_path is not None else None
         # M4-1 boots in the Model III-compatible 2 MHz clock; FAST mode is a
         # later stage, so tape timing stays on the Model III constant.
-        self.cpu_hz = MODEL1_CPU_HZ if self.model == 1 else MODEL3_CPU_HZ
+        self.cpu_hz = (4_000_000 if self.model == 2 else
+                       MODEL1_CPU_HZ if self.model == 1 else MODEL3_CPU_HZ)
         self.bit_rate = bit_rate or self._default_bit_rate()
         self._hold_frames = 3 if self.model == 1 else 2
         self._gap_frames = 2
@@ -73,7 +81,15 @@ class FrontendController:
 
     def new_machine(self, *, boot: bool = True):
         """Construct (and optionally boot) a fresh machine."""
-        if self.model == 3:
+        if self.model == 2:
+            rom = (load_model2_rom(str(self.rom_path)) if self.rom_path.exists()
+                   else MODEL2_SYNTHETIC_ROM)
+            machine = Model2(rom, fdc=True)
+            image = (load_model2_disk(str(self.disk_path))
+                     if self.disk_path is not None
+                     else make_synthetic_boot_disk())
+            machine.mount_disk(0, image)
+        elif self.model == 3:
             machine = Model3(load_model3_rom(str(self.rom_path)),
                              fdc=self.fdc)
         elif self.model == 4:
@@ -96,6 +112,12 @@ class FrontendController:
 
     def boot_to_ready(self) -> None:
         """Walk the ROM's cold-start prompts to the BASIC READY prompt."""
+        if self.model == 2:
+            # The Model II BIOS lives on disk; there is no BASIC prompt.  The
+            # clean-room bootstrap prints its banner and halts at a synthetic
+            # directory listing.
+            self._wait_for("MODEL 2 SYNTHETIC DISK")
+            return
         if self.model in (3, 4):
             # The Model 4 ROM spells the first prompt "Cass ?" rather than
             # the Model III's "Cass?"; accept both spellings here.
@@ -208,6 +230,8 @@ class FrontendController:
         return self.machine.video.screen_text()
 
     def screen_text_32(self) -> str:
+        if self.model == 2:
+            return self.machine.video.screen_text_40()
         return self.machine.video.screen_text_32()
 
     @property
@@ -224,11 +248,18 @@ class FrontendController:
         return bits_to_ppm(self.machine.video.physical_framebuffer(), scale)
 
     def status(self) -> str:
-        cas = self.machine.bus.cassette
+        cas = getattr(self.machine.bus, "cassette", None)
         motor = "ON" if getattr(cas, "motor", False) else "off"
         tape = ("running" if self.tape_running else
                 "armed" if self.tape_armed else "empty")
-        model = {1: "Model I", 3: "Model III", 4: "Model 4"}[self.model]
+        model = {1: "Model I", 2: "Model II", 3: "Model III",
+                 4: "Model 4"}[self.model]
+        if self.model == 2:
+            bus = self.machine.bus
+            mode = 40 if getattr(bus, "columns_80", True) is False else 80
+            fdc = "fdc" if bus.fdc is not None else "diskless"
+            return (f"{model}  T={self.machine._t:,}  {mode}x24  "
+                    f"ROM={'on' if bus.rom_enabled else 'off'}  {fdc}")
         if self.model == 1:
             model += f" {self.level.replace('level', 'Level ')}"
         return (f"{model}  T={self.machine._t:,}  motor {motor}  "
@@ -266,25 +297,30 @@ class FrontendController:
         Path(path).write_text(self.printer_text(), encoding="utf-8")
 
     def sound_events(self) -> list[tuple[int, int]]:
-        """Cassette-aux DAC transitions (T-state, level) for both models."""
-        cas = self.machine.bus.cassette
+        """Cassette-aux DAC transitions (T-state, level); empty on Model II."""
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            return []
         if hasattr(cas, "flush_sound"):
             cas.flush_sound(self.machine._t)
         return list(getattr(cas, "sound_events", ()))
 
     def sound_level(self) -> int:
-        return int(getattr(self.machine.bus.cassette, "sound_level", 0))
+        return int(getattr(getattr(self.machine.bus, "cassette", None),
+                           "sound_level", 0))
 
     def sound_sample_count(self) -> int:
-        cas = self.machine.bus.cassette
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            return 0
         if hasattr(cas, "flush_sound"):
             cas.flush_sound(self.machine._t)
         return len(getattr(cas, "sound_pcm", ()))
 
     def clear_sound(self) -> None:
         """Reset the sound capture without disturbing cassette tape state."""
-        cas = self.machine.bus.cassette
-        if not hasattr(cas, "sound_events"):
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None or not hasattr(cas, "sound_events"):
             return
         cas.sound_events.clear()
         cas.sound_pcm.clear()
@@ -297,7 +333,9 @@ class FrontendController:
     def export_sound_wav(self, path: str | os.PathLike[str]) -> None:
         """Write the captured cassette-aux PCM as 8-bit unsigned mono WAV."""
         import wave
-        cas = self.machine.bus.cassette
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            raise ValueError("no cassette-aux sound on this model")
         if hasattr(cas, "flush_sound"):
             cas.flush_sound(self.machine._t)
         pcm = bytes(getattr(cas, "sound_pcm", ()))
@@ -311,7 +349,9 @@ class FrontendController:
 
     # -------------------------------------------------------------- cassette
     def _reset_cassette_input(self) -> None:
-        cas = self.machine.bus.cassette
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            return
         cas.in_pos = 0
         cas.flipflop = False
         cas.writing = False
@@ -324,18 +364,21 @@ class FrontendController:
         if bit_rate is not None:
             self.bit_rate = bit_rate
         wav = WavData(list(edges), bit_rate=self.bit_rate)
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            raise ValueError("Model II has no cassette port")
         self._pending_tape = wav
         self.tape_armed = True
         self.tape_running = False
         self._reset_cassette_input()
-        self.machine.bus.cassette.in_transitions = []
+        cas.in_transitions = []
         return wav
 
     def _deliver_pending_tape(self) -> None:
         if self._pending_tape is None or self.tape_running:
             return
-        cas = self.machine.bus.cassette
-        if not getattr(cas, "motor", False):
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None or not getattr(cas, "motor", False):
             return
         # M4-1 uses the Model III-compatible cassette dialect and clock; the
         # media layer gains a distinct Model 4 profile with FAST timing.
@@ -351,6 +394,8 @@ class FrontendController:
     def load_cas(self, path: str | os.PathLike[str],
                  bit_rate: int | None = None):
         """Load a CAS file, fingerprinting its dialect when rate is omitted."""
+        if getattr(self.machine.bus, "cassette", None) is None:
+            raise ValueError("Model II has no cassette port")
         cas = load_cas(path)
         rate = bit_rate or FORMAT_BIT_RATES.get(cas.format, self.bit_rate)
         self.arm_edges(cas_to_edges(cas.data, bit_rate=rate), rate)
@@ -359,6 +404,8 @@ class FrontendController:
     def load_wav(self, path: str | os.PathLike[str],
                  bit_rate: int | None = None) -> WavData:
         """Load a mono 8-bit PCM WAV as cassette input."""
+        if getattr(self.machine.bus, "cassette", None) is None:
+            raise ValueError("Model II has no cassette port")
         rate = bit_rate or self.bit_rate
         raw = Path(path).read_bytes()
         decoded = wav_to_edges(raw, cpu_hz=self.cpu_hz, bit_rate=rate)
@@ -368,14 +415,18 @@ class FrontendController:
     def clear_tape(self) -> None:
         self._pending_tape = None
         self.tape_armed = self.tape_running = False
-        self.machine.bus.cassette.in_transitions = []
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is not None:
+            cas.in_transitions = []
         self._reset_cassette_input()
 
     def capture_csave(self, line: str | None = None, *, seconds: int = 15):
         """Record one CSAVE via the real ROM and return its edge timeline."""
         if line is None:
             line = "CSAVE" if self.level == "level1" else 'CSAVE "T"'
-        cas = self.machine.bus.cassette
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            raise ValueError("Model II has no cassette port")
         cas.out_events.clear()
         self.type_text(line)
         started = False
@@ -389,7 +440,9 @@ class FrontendController:
 
     def export_wav(self, path: str | os.PathLike[str]) -> None:
         """Write captured CSAVE pulses to WAV (edge cadence fixes the rate)."""
-        cas = self.machine.bus.cassette
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            raise ValueError("Model II has no cassette port")
         edges = out_events_to_edges(cas.out_events)
         if not edges:
             raise ValueError("no captured CSAVE pulses to export")
@@ -397,7 +450,9 @@ class FrontendController:
 
     def export_cas(self, path: str | os.PathLike[str], *,
                    bit_rate: int | None = None):
-        cas = self.machine.bus.cassette
+        cas = getattr(self.machine.bus, "cassette", None)
+        if cas is None:
+            raise ValueError("Model II has no cassette port")
         edges = out_events_to_edges(cas.out_events)
         if not edges:
             raise ValueError("no captured CSAVE pulses to export")

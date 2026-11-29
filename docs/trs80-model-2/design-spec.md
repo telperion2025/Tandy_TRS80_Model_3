@@ -118,13 +118,18 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 3. **M2-2 — video/keyboard/FDC**: 80×24/40×24 text, D7 reverse-video flags,
    CRTC latches, 30 Hz RTC ticks, serial keyboard code injection and WD1791
    mixed FM/MFM DMK media are implemented in `model2/`. Still open: full
-   keyboard code map, clean-room box-font table and Tk `--model m2` frontend
-   entry.
+   keyboard code map and clean-room box-font table.
 4. **M2-3 — DOS acceptance**: synthetic bootstrap is implemented in
    `model2/synthetic.py` and boots a clean-room 8" DMK to a banner plus
    synthetic directory listing (`tests/test_model2_boot.py`). Still open:
    TRSDOS II 4.x / CP/M boot from preserved system-disk images. The synthetic
    sector remains an intermediate check, not the ceiling.
+5. **M2-4 — shared frontends**: `--model m2` is accepted by both the Tk and
+   curses frontends; the shared `FrontendController` boots the synthetic disk,
+   maps serial key codes, and renders the 80×24/40×24 VRAM grid. Save states
+   and cassette menus are explicitly unavailable on Model II.
+6. **M2-5 — preserved DOS acceptance**: still open. Boot TRSDOS II 4.x and
+   CP/M 2.2 from checksum-verified preservation images.
 
 ## 6. Acceptance targets
 

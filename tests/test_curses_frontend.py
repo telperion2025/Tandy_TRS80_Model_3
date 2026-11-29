@@ -37,7 +37,7 @@ def test_keys():
 
 def test_render():
     print("curses screen rendering:")
-    for model in (1, 3, 4):
+    for model in (1, 2, 3, 4):
         controller = FrontendController(model=model, boot=False)
         controller.run_frames(20 if model != 1 else 5)
         lines = render_lines(controller, 26, 80)
@@ -54,6 +54,10 @@ def test_render():
     lines = render_lines(controller, 26, 80)
     check("Model 4 80x24 text reaches the curses renderer",
           any("SYNTHETIC ROM" in line for line in lines[:-2]))
+    controller = FrontendController(model=2)
+    lines = render_lines(controller, 26, 80)
+    check("Model II 80x24 text reaches the curses renderer",
+          any("MODEL 2 SYNTHETIC DISK" in line for line in lines[:-2]))
 
 
 TESTS = {"keys": test_keys, "render": test_render}

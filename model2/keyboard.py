@@ -13,6 +13,11 @@ updates the bus shift register and IRQ exactly as a received byte would.
 from __future__ import annotations
 
 # Confirmed examples [S per docs/trs80-model-2/port-tables.md].
+def typing_key(ch: str) -> tuple[str, bool]:
+    """Host printable char -> keyboard key name for the frontend."""
+    return ch.upper(), False
+
+
 KNOWN_CODES = {
     ('A', False): 0xC1,
     ('1', False): 0xB1,

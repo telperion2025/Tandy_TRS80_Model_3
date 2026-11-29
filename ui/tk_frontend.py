@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Tkinter desktop frontend for the Model I / III / 4 emulators.
+"""Tkinter desktop frontend for the Model I / II / III / 4 emulators.
 
 Run one of:
 
     python3 -m ui.tk_frontend --model m3
     python3 -m ui.tk_frontend --model m4
+    python3 -m ui.tk_frontend --model m2
     python3 -m ui.tk_frontend --model m1 --level level2
     python3 -m ui.tk_frontend --model m1 --level level1
     python3 -m ui.tk_frontend --model m3 --fdc
@@ -13,7 +14,8 @@ Model I uses its real 384x192 dot raster.  Model III is drawn from the
 64x16 character grid (with real 2x3 graphics squots and MODSEL latching),
 because that machine has no separate pixel framebuffer in the core yet.
 Model 4 starts in that same 64x16 compatibility grid and switches to the
-80x24 cell renderer when OPREG bit 2 is set.
+80x24 cell renderer when OPREG bit 2 is set.  Model II uses its own 80x24 /
+40x24 VRAM grid with a D7 reverse-video bit.
 
 Host keys map through :mod:`ui.keymap`: letters/punctuation go through the
 ROM shift tables, Escape is BREAK, Home/Clear is CLEAR, and the arrow keys,
@@ -30,8 +32,8 @@ from .frontend import FrontendController
 from .keymap import MODIFIER_KEYSYMS, keysym_to_trs, normalise_model
 from .render import (
     MODEL3_HEIGHT, MODEL3_WIDTH, MODEL4_HEIGHT, MODEL4_WIDTH,
-    decode_cell, model3_cell_rects, model3_layout, model4_layout,
-    model4_vram_bytes,
+    decode_cell, model2_layout, model3_cell_rects, model3_layout,
+    model4_layout, model4_vram_bytes,
 )
 
 
@@ -59,6 +61,10 @@ class TRS80App(tk.Tk):
     def _build_widgets(self) -> None:
         if self.controller.model == 1:
             width, height = 384 * self.scale, 192 * self.scale
+        elif self.controller.model == 2:
+            _, cell_w, _, _ = model2_layout(True)
+            width = cell_w * 80 * self.scale
+            height = MODEL4_HEIGHT * self.scale
         else:
             height = MODEL3_HEIGHT
             if (self.controller.model == 4 and
@@ -146,6 +152,9 @@ class TRS80App(tk.Tk):
                 self._photo = tk.PhotoImage(data=data)
                 self.canvas.create_image(0, 0, anchor="nw", image=self._photo)
             return
+        if self.controller.model == 2:
+            self._draw_model2()
+            return
         bus = self.controller.machine.bus
         width80 = (self.controller.model == 4 and
                    bool(getattr(bus, "width_80", False)))
@@ -195,6 +204,33 @@ class TRS80App(tk.Tk):
                 elif kind == "block":
                     self.canvas.create_rectangle(x, y, x + cell_w, y + cell_h,
                                                  fill="black", outline="black")
+
+    def _draw_model2(self) -> None:
+        bus = self.controller.machine.bus
+        columns_80 = bool(getattr(bus, "columns_80", True))
+        cols, cell_w, cell_h, total_w = model2_layout(columns_80)
+        cell_w *= self.scale
+        cell_h *= self.scale
+        geometry = (total_w * self.scale, MODEL4_HEIGHT * self.scale)
+        if getattr(self, "_canvas_geometry", None) != geometry:
+            self.canvas.config(width=geometry[0], height=geometry[1])
+            self._canvas_geometry = geometry
+        font = ("Menlo", max(8, cell_h - 2))
+        for row in range(24):
+            for col in range(cols):
+                code = bus.vram[row * 80 + col]
+                glyph = code & 0x7F
+                text = (chr(glyph) if 0x20 <= glyph <= 0x7E else
+                        '#' if 0x80 <= code <= 0x9E else ' ')
+                reverse = bool(code & 0x80)
+                x, y = col * cell_w, row * cell_h
+                if reverse:
+                    self.canvas.create_rectangle(
+                        x, y, x + cell_w, y + cell_h,
+                        fill="black", outline="black")
+                self.canvas.create_text(x + cell_w // 2, y + cell_h // 2,
+                                        text=text, font=font,
+                                        fill="white" if reverse else "black")
 
     def _draw_model3(self) -> None:
         bus = self.controller.machine.bus
@@ -508,11 +544,14 @@ class SoundWindow(tk.Toplevel):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", default="m3", choices=["m1", "m3", "m4"])
+    parser.add_argument("--model", default="m3",
+                        choices=["m1", "m2", "m3", "m4"])
     parser.add_argument("--level", default="level2",
                         choices=["level1", "level2"],
                         help="Model I BASIC level (ignored for Models III/4)")
     parser.add_argument("--rom", help="override the bundled ROM path")
+    parser.add_argument("--disk",
+                        help="Model II: override the default synthetic boot disk")
     parser.add_argument("--ei", action="store_true",
                         help="Model I: attach the Expansion Interface")
     parser.add_argument("--fdc", action="store_true",
@@ -526,7 +565,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     controller = FrontendController(
         model=normalise_model(args.model), level=args.level,
-        rom_path=args.rom, ei=args.ei, fdc=args.fdc,
+        rom_path=args.rom, disk_path=args.disk, ei=args.ei, fdc=args.fdc,
         boot=not args.no_boot)
     scale = (2 if args.model == "m1" else 1) if args.scale is None \
         else args.scale

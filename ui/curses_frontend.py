@@ -11,6 +11,7 @@ quits.  [S]
 Usage:
 
     python3 -m ui.curses_frontend --model m3
+    python3 -m ui.curses_frontend --model m2
     python3 -m ui.curses_frontend --model m4 --fdc
     python3 -m ui.curses_frontend --model m1 --level level1
 """
@@ -107,11 +108,14 @@ def run(controller: FrontendController, *, interval_ms: int = 20,
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", default="m3", choices=["m1", "m3", "m4"])
+    parser.add_argument("--model", default="m3",
+                        choices=["m1", "m2", "m3", "m4"])
     parser.add_argument("--level", default="level2",
                         choices=["level1", "level2"],
                         help="Model I BASIC level (ignored for Models III/4)")
     parser.add_argument("--rom", help="override the bundled ROM path")
+    parser.add_argument("--disk",
+                        help="Model II: override the default synthetic boot disk")
     parser.add_argument("--ei", action="store_true",
                         help="Model I: attach the Expansion Interface")
     parser.add_argument("--fdc", action="store_true",
@@ -126,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
 
     controller = FrontendController(
         model=normalise_model(args.model), level=args.level,
-        rom_path=args.rom, ei=args.ei, fdc=args.fdc,
+        rom_path=args.rom, disk_path=args.disk, ei=args.ei, fdc=args.fdc,
         boot=not args.no_boot)
     return run(controller, interval_ms=args.interval, frames=args.frames)
 

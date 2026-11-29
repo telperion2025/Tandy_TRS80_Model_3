@@ -99,6 +99,16 @@ def model3_cell_rects(row: int, col: int, code: int, cell_w: int,
     return rects
 
 
+def model2_layout(columns_80: bool = True) -> tuple[int, int, int, int]:
+    """Return ``(cols, cell_w, cell_h, total_w)`` for Model II text.
+
+    Both 80x24 and 40x24 modes use the 640x192 pixel raster; 40-column cells
+    are twice as wide.  [C per TRM video module]
+    """
+    cols = MODEL4_80_COLS if columns_80 else MODEL4_80_COLS // 2
+    return cols, MODEL4_WIDTH // cols, 8, MODEL4_WIDTH
+
+
 def model4_layout(width_80: bool = True,
                   modsel: bool = False) -> tuple[int, int, int, int]:
     """Return ``(cols, cell_w, cell_h, total_w)`` for a Model 4 mode.
