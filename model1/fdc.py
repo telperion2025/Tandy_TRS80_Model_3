@@ -184,8 +184,13 @@ class WD1771:
             value |= DRQ
         if self.get_drive() is None or self._status_bits & NOT_READY:
             value |= NOT_READY
-        if self.selected < 0 or self._physical[self.selected] == 0:
-            value |= TRKZERO
+        # Bit 2 is TRACK ZERO only for Type I/IV commands.  Type II/III use
+        # the same bit for LOST DATA, so reporting the head's physical track
+        # there made TRSDOS 2.3 abort its SYS0/SYS decompression with
+        # ``DISK ERROR`` while reading track 0.  [C per WD1771 data sheet]
+        if self._type in (None, 'I', 'IV'):
+            if self.selected < 0 or self._physical[self.selected] == 0:
+                value |= TRKZERO
         return value & 0xFF
 
     def read(self, reg: int) -> int:

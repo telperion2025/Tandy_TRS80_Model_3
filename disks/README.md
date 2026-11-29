@@ -75,3 +75,30 @@ bootstrap without touching port `0x84`; Montezuma CP/M 2.2 selects OPREG
 sector builds a clean 80-column disk monitor, answers `DIR`, and is loaded by
 the clean-room ROM's `B` command or by the preserved Model 4 ROM's normal disk
 boot path. The preserved images above are development references only.
+
+### Preserved Model I system disks
+
+The stock Level II ROM bootstrap reads this image through the WD1771 and
+reaches `DOS READY`; no separate EI boot ROM is needed for this path.
+`tests/test_model1_trsdos.py` pins the fingerprint and checks a harmless `DIR`.
+
+| File | SHA-256 | MD5 | Source |
+|---|---|---|---|
+| `trsdos-2.3-model1.dmk` | `85c8c26559500367143a329f266e6b59389b924887dc9bfe8c64ba359342fb45` | `80fcafdf96ffd3a489c25ec74f047350` | cpmarchives classiccmp mirror `trsdos23.zip`, inner `TRSDOS23.DSK`; ZIP SHA-256 `8bc19037cfa80a64861f8fb55a2d5045fb694230845b8a6f9cf7b6a2c762c24e` |
+
+### Preserved Model III system disks
+
+These development references boot through the real Rev C ROM and WD1793 with
+`fdc.index_period = 10_000` / `index_width = 500` for time-compressed rotation.
+`tests/test_model3_preserved_dos.py` pins all fingerprints, checks each native
+prompt and exercises `DIR`.
+
+| File | SHA-256 | MD5 | Source |
+|---|---|---|---|
+| `trsdos-1.3-model3.dmk` | `e3b191b45852e802b38d9140f291254c223d0154f6e8af71a47ee42ad16e1fa4` | `b4562adaf3c47ba543e8e970460fda69` | Archive.org preserved TRSDOS 1.3 DMK |
+| `ldos-5.3.1-model3.dmk` | `779149f68124713f479c5c95f3bed5a28475fbdddddb507a268c66113c8c51d8` | `aeae498ed050621242fea0c978e6478f` | trs-80.com `ld3531m3.zip`, “Best Image”; ZIP SHA-256 `a5e576ded65f1f6c87915eff55b0e8191a224aab9f21dacf52986a31207b0481` |
+| `newdos80-2.0-model3.dmk` | `902fbbc2795ee1953d818fbf7b962d0176b0b0acef87479ed98820279376dc9f` | `6ae81e202849056bd499b84eddd3b7ff` | cpmarchives NEWDOS/80 2.0 archive, inner `ND80-M3.DSK` (DMK container); ZIP SHA-256 `29414c40856ab925ad5bf8fe729bc52edaf6fae831f511986b86514adaf67e76` |
+| `dosplus-3.5-model3.dmk` | `93c5af2841fae5b9c3bc612a5528691a4fc396b5a3d8cd9d1ee842f1dc1fa336` | `549d1850e63bf13f940680b2672c0114` | trs-80.com `dsp3350n.zip`, “Best Image”; ZIP SHA-256 `1f0c26b6a0e5a2a3ff2906689a9b7b61ee64520bb0eb287a341bde0b558451a7` |
+
+All preserved images in these tables are development references only, under
+the repository ROM and disk-image policy in the main README.

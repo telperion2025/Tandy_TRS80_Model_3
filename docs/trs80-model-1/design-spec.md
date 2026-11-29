@@ -175,14 +175,13 @@ fresh `>` prompt; both abandon a partially typed line and print no error.
    `READY`. `PRINT 9` evaluates through the same EVAL/FRMEVL path validated
    on the Model III [C: the v1.3 ROM shares the Microsoft Level II lineage;
    banner and prompt strings verified in the ROM image].
-3. **Optional EI disk boot (M1-3)**: with an EI fitted, a mounted JV1/DMK
-   image and the EI boot ROM mapped, the ROM bootstrap reads the boot
-   sector through the WD1771 register window and hands control to it. The
-   FDC/image/boot-ROM path is implemented; **full TRSDOS 2.3 boot remains a
-   documented blocker**: neither a TRSDOS 2.3 system disk nor the EI boot
-   ROM is present in `roms/`, and the proprietary image is not shipped here.
-   Hardware-level acceptance is covered by `tests/test_model1_ei.py` with
-   synthetic images.
+3. **Optional EI disk boot (M1-3)**: with an EI fitted and a mounted JV1/DMK
+   image, the stock 12K Level II ROM bootstrap reads the boot sector through
+   the WD1771 register window and hands control to it. The committed
+   preserved TRSDOS 2.3 disk reaches `TRSDOS - DISK OPERATING SYSTEM - VER
+   2.3`, `DOS READY` and a working `DIR` in `tests/test_model1_trsdos.py`; no
+   separate EI boot ROM is needed on that path. Hardware-level acceptance is
+   covered by `tests/test_model1_ei.py` with synthetic images.
 
 ## 6a. M1-3 Expansion Interface implementation
 
@@ -202,9 +201,11 @@ fresh `>` prompt; both abandon a partially typed line and print no error.
 - **UART/clock**: `model1/ei.py` implements the TR1602 register set at ports
   `0xE8-0xEB` and MSM5832 BCD time/date registers at `0x37DC-0x37DF`, with
   host-side RX/TX FIFOs and deterministic wall-clock injection for tests.
-- **Status**: hardware and synthetic-image acceptance passes; full TRSDOS
-  2.3 boot is blocked on the missing proprietary system disk and EI boot
-  ROM (see §6 item 3).
+- **Status**: hardware, synthetic-image and preserved TRSDOS 2.3 boot
+  acceptance all pass (see §6 item 3). `model1/fdc.py` reports bit 2 as TRACK
+  ZERO only for Type I/IV commands; Type II/III use the same bit for LOST
+  DATA. Reporting TRACK ZERO unconditionally made TRSDOS 2.3 abort while
+  reading track 0.
 
 ## 7. ROM images
 
@@ -225,10 +226,10 @@ this repo, for use with the owner's real hardware.
   Stage 5 adds `.cas`/`.wav` container import/export via the shared
   `media/cassette_media.py` layer.
 - **M1-3**: Expansion Interface: FDC (WD1771 Type I-IV, JV1/DMK images),
-  RS-232 and clock. ✔ COMPLETE at the hardware/register level 2026-11-28
-  (`tests/test_model1_ei.py`, all existing suites still pass). Full TRSDOS
-  2.3 boot validation is BLOCKED: no TRSDOS 2.3 system disk or EI boot ROM
-  is present in `roms/`, and no proprietary image is shipped here.
+  RS-232 and clock. ✔ COMPLETE 2026-11-29. `tests/test_model1_ei.py` covers
+  the hardware/register level; `tests/test_model1_trsdos.py` boots the
+  committed preserved TRSDOS 2.3 disk to `DOS READY` and runs `DIR` through
+  the stock Level II ROM.
 - **M1-4**: video frame renderer, cassette-aux sound, golden timing log.
   ✔ COMPLETE 2026-11-28 as an internal golden baseline: `font_data.py`
   (xtrs CG 1 with retained copyright notice), `video.py` (`cg_index`,

@@ -135,7 +135,7 @@ tests/  assets/
 2. **Stage 1 — memory/ROM/video/keyboard**: COMPLETE. Real Rev C ROM boots to `READY`; line editor, `CLS`, `PRINT 9` and the interrupt-driven key scan work.
 3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
-5. **Stage 4 — floppy**: COMPLETE at the hardware/synthetic-boot level (2026-11-28). WD1793 at `0xF0–0xF3`, JV1/JV3/DMK content-fingerprinted images, real-ROM boot of a clean-room synthetic DOS sector at `0x4300` and a `DIR` command. Full TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS boot remains open pending the sourcing and committing of a preserved system-disk image (ROM and disk-image policy, section 1); see the Stage 4 validation section.
+5. **Stage 4 — floppy**: COMPLETE (2026-11-29). WD1793 at `0xF0–0xF3`, JV1/JV3/DMK content-fingerprinted images, real-ROM boot of a clean-room synthetic DOS sector at `0x4300` and a `DIR` command. `tests/test_model3_preserved_dos.py` also boots the committed preserved TRSDOS 1.3, LDOS 5.3.1, NEWDOS/80 2.0 and DOSPLUS 3.5 images through the real ROM and verifies native prompts plus `DIR`; see the Stage 4 validation section.
 6. **Stage 5 — polish**: COMPLETE for cassette containers, save states, host keys and MODSEL rendering (2026-11-28). `media/cassette_media.py` round-trips CAS/WAV at 250/500/1500 baud; `state.py` provides explicit versioned snapshots; `typing_key()` covers lowercase and shifted punctuation; `Video.screen_text_32()` renders the MODSEL latch without changing `screen_text()`. The Model I trs80gp timing cross-check is complete (`docs/trs80-model-1/trs80gp-comparison.md`), including a targeted R-register probe that replaced the +2/instruction approximation with per-M1-fetch increments and a 64-case BIT probe that settled X/Y from WZ/MEMPTR; Model III video wait states are now cycle-driven: the Z80 core reports each memory M-cycle's WAIT-sample T-state and the bus holds VRAM accesses until BLANK*, fitted against trs80gp 2.5.8 bus traces (`tests/test_video_timing.py`), while sound/printer panels are now available in the Tk frontend.
 7. **Stage 6 — host frontends**: COMPLETE (2026-11-28). One `tkinter` window supports the Model I and Model III via `ui/`, and the shared `FrontendController` now hosts all four family machines; it is Tk-free and acceptance-tested headlessly by `tests/test_stage6_frontend.py` (real-ROM boot, typing, CSAVE→CAS/WAV→CLOAD→LIST, MODSEL, save states, printer capture and cassette-aux WAV export on Models I and III). Model I uses its 384×192 dot raster; Model III draws the 64×16 grid with graphics squots. The `curses` frontend is implemented in `ui/curses_frontend.py` and tested by `tests/test_curses_frontend.py`; Model II is covered by `tests/test_model2_frontend.py`.
 
@@ -189,9 +189,12 @@ WD1793 and a synthetic double-density JV3 disk built by `machine/minidos.py`:
 The boot sector is original code assembled by `machine/minidos.py`, not a
 copy of TRSDOS/LDOS/DOSPLUS. ROM and DOS disassemblies are behavioural
 references only; preserved images are curated under the policy in section 1.
-Full DOS `DIR`/`COPY` acceptance now awaits only the sourcing and committing
-of a preserved TRSDOS/LDOS system-disk image (see the ROM and disk-image
-policy in section 1) plus, for the Model I, an EI boot ROM.
+Preserved DOS boot and `DIR` acceptance is complete for TRSDOS 1.3, LDOS
+5.3.1, NEWDOS/80 2.0 and DOSPLUS 3.5 via
+`tests/test_model3_preserved_dos.py`. LDOS's paged directory output is
+checked for file entries rather than prompt return; `COPY` is outside the
+curated acceptance set. The preserved Model I TRSDOS 2.3 path is covered by
+`tests/test_model1_trsdos.py` using the stock Level II ROM bootstrap.
 
 ## 7. Reference docs and remaining open items
 

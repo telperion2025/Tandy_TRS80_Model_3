@@ -143,8 +143,8 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   view still blanks graphics bytes so the blinking cursor does not break
   Stage 1's `READY\n>` assertion.
 
-**Stage 4 (floppy / disk boot): COMPLETE at the hardware and synthetic-boot
-level; full proprietary DOS boot BLOCKED.**
+**Stage 4 (floppy / disk boot): COMPLETE, including preserved TRSDOS 1.3 /
+LDOS 5.3.1 / NEWDOS/80 2.0 / DOSPLUS 3.5 boots.**
 
 - `machine/fdc.py` — WD1793 registers at `0xF0-0xF3` (status/command, track,
   sector, data): Type I restore/seek/step, Type II sector read/write, Type III
@@ -184,8 +184,9 @@ level; full proprietary DOS boot BLOCKED.**
   disks (TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS) is **deprecated** —
   they may now be committed for development and testing under the ROM and
   disk-image policy below. Disassemblies and format docs were used as
-  behavioural references only. Full DOS `DIR`/`COPY` validation remains
-  open until a system disk image is committed.
+  behavioural references only. `tests/test_model3_preserved_dos.py` boots all
+  four committed images through the real ROM and WD1793 and exercises `DIR`;
+  `COPY` is outside the curated acceptance set.
 
 ## Model I (1977) extension
 
@@ -231,8 +232,8 @@ level; full proprietary DOS boot BLOCKED.**
   `>`; both abandon a partial line). All pass.
   `python3 -m tests.test_model1_boot`
 
-**Stage M1-3 (Expansion Interface): COMPLETE at the hardware/register level;
-full TRSDOS boot BLOCKED.**
+**Stage M1-3 (Expansion Interface): COMPLETE, including preserved TRSDOS 2.3
+boot.**
 
 - `model1/fdc.py` — WD1771 Type I-IV commands at memory `0x37EC-0x37EF`:
   restore/seek/step, read/write sector, read address, read/write track,
@@ -250,11 +251,12 @@ full TRSDOS boot BLOCKED.**
 - `tests/test_model1_ei.py` — diskless float checks, FDC seek/read/write/
   interrupt checks, JV1/DMK images, Read Address interleave, UART loopback
   and clock register checks. All pass; the full existing suite still passes.
-- **TRSDOS 2.3 boot**: not validated end to end. The repo has no TRSDOS 2.3
-  system disk and no EI boot ROM in `roms/` yet; such images may now be
-  committed for development under the ROM and disk-image policy (see the
-  main README). The FDC/image path is exercised with synthetic media
-  instead; full boot remains a documented blocker.
+- **TRSDOS 2.3 boot**: `tests/test_model1_trsdos.py` boots the committed
+  preserved system disk end to end through the stock 12K Level II ROM and EI,
+  reaching `DOS READY` and running `DIR`. No separate EI boot ROM is needed in
+  this path. The same test pins the WD1771 command-dependent bit-2 law:
+  TRACK ZERO for Type I/IV, LOST DATA for Type II/III; the previous
+  always-on TRACK ZERO bit made TRSDOS abort with `DISK ERROR`.
 
 **Stage M1-4 (video pixels, cassette-aux sound, golden timing log): COMPLETE;
 golden timing externally cross-checked against trs80gp 2.5.8.**
@@ -401,8 +403,9 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 - Model III video wait states are cycle-driven: the Z80 core reports each
   memory M-cycle's WAIT-sample T-state and the bus holds VRAM accesses until
   BLANK*, fitted against trs80gp 2.5.8 (`tests/test_video_timing.py`). The
-  character-generator blank-line gate is still approximated; Model I has no
-  video wait states, and Model II timing is intentionally coarse.
+  character-generator blank-line gate is pinned to the traced WAIT behaviour
+  rather than separately suppressed; Model I has no video wait states, and
+  Model II timing is intentionally coarse.
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path)
   and at READY through the real ROMs (Level I reprints `READY`, Level II
   re-prompts with `>`; both abandon a partial line). Cassette unit select
@@ -413,16 +416,15 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
   import/export for both cassette dialects.
 
-Next: the remaining timing approximation is the Model III character-generator
-blank-line gate; the generic boot/`PRINT 9` trace does not exercise it. Floppy
-hardware is in place, but full TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS validation
-on the Model I/III awaits preserved system-disk images. Model 4 TRSDOS 6 /
-LS-DOS 6.3 boots are complete; CP/M 3 reaches `A>`, runs `DIR` and executes
-on-disk `.COM` applications, while exact WD1773 step/precomp timing remains
-open. The Model I TRSDOS 2.3 path also lacks an EI boot ROM. Model II v2 boots
-preserved TRSDOS 2.0b to `TRSDOS READY`; its interrupt/CRT timing is
-functional rather than cycle-exact. The Tk frontend in `ui/` supports all four
-machines, including optional line-printer and cassette-aux sound panels, and
+Next: the curated milestones are complete. Model I boots preserved TRSDOS
+2.3; Model III boots preserved TRSDOS 1.3, LDOS 5.3.1, NEWDOS/80 2.0 and
+DOSPLUS 3.5; Model 4 boots TRSDOS 6 / LS-DOS 6.3 and both CP/M 3 and
+Montezuma CP/M 2.2, with on-disk `.COM` execution verified. The WD1773 uses a
+registered step/settle/commit profile distinct from the FD1793; flux-level
+precomp remains intentionally unmodelled. Model II v2 boots preserved TRSDOS
+2.0b to `TRSDOS READY`; its interrupt/CRT timing is functional rather than
+cycle-exact. The Tk frontend in `ui/` supports all four machines, including
+optional line-printer and cassette-aux sound panels, and
 `ui/curses_frontend.py` provides the same machine control in a terminal when
 Tk is unavailable.
 
