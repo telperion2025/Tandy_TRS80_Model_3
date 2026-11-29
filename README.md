@@ -51,8 +51,12 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   text helper follows both maps.
 - The curated CP/M 3 image boots to `A>` after the date/time prompts and runs
   `DIR` (`tests/test_model4.py cpm`). Wiring `DR` as a plain latch even while
-  the WD1793 is BUSY fixed the bootstrap's overlapping seek loads. Exact
-  WD1773 step/precomp timing and synthetic disk equivalents remain open.
+  the WD1793 is BUSY fixed the bootstrap's overlapping seek loads.
+- A clean-room Model 4 ROM (`roms/model4-synthetic.rom.b64`) and JV3 disk
+  (`disks/model4-synthetic.dsk`) boot end-to-end without preserved code: the
+  ROM shows an 80×24 monitor, `DIR` lists a synthetic directory and `B` reads
+  the disk boot sector through the WD1793 (`tests/test_model4.py synthrom`).
+  Exact WD1773 step/precomp timing remains open.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 

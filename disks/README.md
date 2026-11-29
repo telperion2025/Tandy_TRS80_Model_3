@@ -8,6 +8,7 @@ bytes**. The boot program is assembled from source in `machine/minidos.py`.
 | --- | --- | --- | --- |
 | `minidos-jv3.dsk` | JV3 (2901 header block) | MFM / double | Yes |
 | `minidos-dmk.dsk` | DMK (raw track blocks) | MFM / double | Yes |
+| `model4-synthetic.dsk` | JV3 (2901 header block) | MFM / double | Yes, or with the synthetic Model 4 ROM |
 
 Both files use the generic `.dsk` extension on purpose. `machine.disk.load_image`
 identifies the container from the bytes, not the filename. Both put the same
@@ -20,10 +21,14 @@ banner, prompts, and answers `DIR`.
 
 ```
 python3 tools/make_synthetic_disks.py
+python3 tools/make_synthetic_model4.py
 ```
 
-The generator rebuilds both images from `machine.minidos.BOOT_SECTOR` and
-verifies their fingerprints and boot sector before writing them.
+The Model III generator rebuilds both MINIDOS images from
+`machine.minidos.BOOT_SECTOR`. The Model 4 generator writes
+`roms/model4-synthetic.rom.b64` and `disks/model4-synthetic.dsk` from
+`machine.model4_synthetic`; neither uses preserved ROM or DOS code. Both
+generators verify their fingerprints and boot sectors before writing.
 
 ## Mount from Python
 
@@ -64,6 +69,7 @@ bootstrap without touching port `0x84`.
 | `lsdos-6.03.01-1h-set1.dmk` | `803dcda15e6b21348f469060412a48482fd9a08d7f6eff30f7828c358a172ceb` | `6383bc6d805efc4c9fe588cf50b78d5b` | trs-80.com `ld631h4o.zip`, Set 1 “Best Image” |
 | `cpm-plus-3.0-model4-1.dsk` | `d2139c9e7e6785bdc992e23e3c5c7c5520fc2d73a5b4ccea0f9078e09f16580b` | `dd63108bf3ab5b7aac7b1ab7e8fcca0e` | TRS-80 Archives `cpmpls3.zip`, `DRCPM-1.DSK` |
 
-Synthetic Model 4 equivalents remain the preferred portable,
-redistributable alternative and a standing project goal; these preserved
-images are development references only.
+`model4-synthetic.dsk` is the portable Model 4 alternative. Its 256-byte boot
+sector builds a clean 80-column disk monitor, answers `DIR`, and is loaded by
+the clean-room ROM's `B` command or by the preserved Model 4 ROM's normal disk
+boot path. The preserved images above are development references only.

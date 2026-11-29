@@ -124,8 +124,10 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
    inherited WD1793 port law, accept `01/01/80` (plus `12:00:00` for LS-DOS)
    and reach `TRSDOS Ready` / `LS-DOS Ready`; `tests/test_model4.py dos`
    verifies this. The inherited WD1793 law is sufficient for these boots once
-   `DR` is writable while BUSY, as on real hardware. Exact WD1773
-   step/precomp timing and a synthetic Model 4 DOS disk are still open.
+   `DR` is writable while BUSY, as on real hardware. The clean-room ROM/disk
+   pair in `machine/model4_synthetic.py` provides a portable Model 4 bootstrap
+   and is covered by `tests/test_model4.py synthrom`; only exact WD1773
+   step/precomp timing remains open.
 5. **M4-4 — CP/M (IN PROGRESS)**: the curated CP/M 3 image boots to `A>`, runs
    `DIR` and is covered by `tests/test_model4.py cpm`. Montezuma CP/M 2.2 and
    running a supplied `.COM` harness are optional follow-ons.
@@ -139,6 +141,8 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
   (ROM mapped out, 80×24 active).
 - CP/M 3.0 boots to `A>` and runs a simple .COM (e.g. the ZEXDOC
   harness, reusing this repo's CP/M ZEX runner).
+- A clean-room ROM/disk pair boots to an 80×24 monitor, accepts `DIR` and
+  loads its synthetic boot sector without any preserved Tandy or DOS bytes.
 
 M4-1 verification:
 

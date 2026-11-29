@@ -17,6 +17,9 @@ sys.path.insert(0, ROOT)
 
 from machine.disk import load_image          # noqa: E402
 from machine.model4 import Model4, load_rom  # noqa: E402
+from machine.model4_synthetic import (      # noqa: E402
+    BOOT_ROM, MODEL4_BOOT_SECTOR,
+)
 from ui.frontend import FrontendController   # noqa: E402
 from ui.keymap import normalise_model        # noqa: E402
 from ui.render import (                      # noqa: E402
@@ -240,6 +243,43 @@ def test_preserved_cpm_boot():
           repr(screen[-160:]))
 
 
+def test_synthetic_rom_and_disk():
+    print("clean-room Model 4 ROM and disk:")
+    rom_path = os.path.join(ROOT, "roms", "model4-synthetic.rom.b64")
+    disk_path = os.path.join(ROOT, "disks", "model4-synthetic.dsk")
+
+    check("committed synthetic ROM matches the assembled source",
+          load_rom(rom_path) == BOOT_ROM, rom_path)
+    disk = load_image(disk_path)
+    boot = disk.find(0, 1, density=1)
+    check("committed synthetic disk boots the assembled sector",
+          boot is not None and bytes(boot.data) == MODEL4_BOOT_SECTOR,
+          disk_path)
+
+    controller = FrontendController(model=4, rom_path=rom_path, boot=False)
+    controller.run_frames(100)
+    screen = controller.screen_text()
+    check("synthetic ROM boots an 80-column monitor",
+          "TRS-80 MODEL 4 SYNTHETIC ROM" in screen and
+          controller.machine.bus.map_sel == 0 and
+          controller.machine.bus.width_80, repr(screen[:120]))
+    controller.type_text("DIR")
+    controller.run_frames(200)
+    check("synthetic ROM runs a keyboard command",
+          "FILE1    COM" in controller.screen_text())
+
+    controller = FrontendController(model=4, rom_path=rom_path, fdc=True,
+                                    boot=False)
+    controller.machine.mount_disk(0, load_image(disk_path))
+    controller.run_frames(100)
+    controller.type_text("B")
+    controller.run_frames(300)
+    screen = controller.screen_text()
+    check("synthetic ROM boots the synthetic disk via the WD1793",
+          "MODEL 4 SYNTHETIC DISK" in screen and screen.strip().endswith(">"),
+          repr(screen[-120:]))
+
+
 def test_state_roundtrip():
     print("Model 4 save states:")
     m = bare_machine()
@@ -280,6 +320,7 @@ TESTS = {
     "fast": test_fast_clock_and_render_helpers,
     "dos": test_preserved_dos_boot,
     "cpm": test_preserved_cpm_boot,
+    "synthrom": test_synthetic_rom_and_disk,
     "state": test_state_roundtrip,
     "keys": test_frontend_key_mapping,
 }

@@ -96,5 +96,19 @@ Provenance: `apuder/TRS-80` public archive `var/rom/model4.rom`; the CRC32
 matches the Model 4 ROM independently identified by `lkesteloot/trs80`
 `MODEL4.md`. Committed purely for the purposes of development and presumed
 to be abandonware unless informed otherwise (see the ROM and disk-image
-policy in the main README). A future synthetic Model 4 bootstrap remains a
-standing goal for portable redistribution.
+policy in the main README).
+
+## model4-synthetic.rom
+
+A clean-room 14,336-byte Model 4 ROM assembled from the byte-level source in
+`machine/model4_synthetic.py`. It boots an 80×24 monitor with `DIR` and `B`
+commands; `B` reads track 0 sector 1 from a mounted synthetic disk through the
+WD1793 and jumps to it. No Tandy ROM bytes, BASIC, DOS or CP/M code are used.
+
+```sh
+python3 tools/make_synthetic_model4.py
+base64 -d roms/model4-synthetic.rom.b64 > roms/model4-synthetic.rom
+```
+
+`tests/test_model4.py synthrom` verifies the committed ROM, the disk bootstrap
+and the two commands through `FrontendController`.
