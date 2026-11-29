@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 from machine.model3 import Model3, load_rom as load_model3_rom
+from machine.model4 import Model4, load_rom as load_model4_rom
 from media import (
     MODEL1_CPU_HZ, MODEL3_CPU_HZ, WavData, cas_to_edges, edges_to_cas,
     edges_to_wav, load_cas, out_events_to_edges, save_cas, wav_to_edges,
@@ -23,6 +24,7 @@ from .keymap import MATRICES, char_to_trs, normalise_model
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ROMS = {
     (3, None): ROOT / "roms" / "model3.rom.b64",
+    (4, None): ROOT / "roms" / "model4.rom.b64",
     (1, "level1"): ROOT / "roms" / "model1_level1.rom.b64",
     (1, "level2"): ROOT / "roms" / "model1_level2.rom.b64",
 }
@@ -33,7 +35,7 @@ DEFAULT_LEVELS = frozenset({"level1", "level2"})
 
 
 class FrontendController:
-    """Drive one Model I or Model III machine from a host frontend."""
+    """Drive one Model I, Model III or Model 4 machine from a host frontend."""
 
     def __init__(self, model: int | str = 3, level: str = "level2", *,
                  rom_path: str | os.PathLike[str] | None = None,
@@ -49,6 +51,8 @@ class FrontendController:
         self.ram_size = ram_size
         self.rom_path = (Path(rom_path) if rom_path is not None
                          else DEFAULT_ROMS[(self.model, self.level)])
+        # M4-1 boots in the Model III-compatible 2 MHz clock; FAST mode is a
+        # later stage, so tape timing stays on the Model III constant.
         self.cpu_hz = MODEL1_CPU_HZ if self.model == 1 else MODEL3_CPU_HZ
         self.bit_rate = bit_rate or self._default_bit_rate()
         self._hold_frames = 3 if self.model == 1 else 2
@@ -72,6 +76,9 @@ class FrontendController:
         if self.model == 3:
             machine = Model3(load_model3_rom(str(self.rom_path)),
                              fdc=self.fdc)
+        elif self.model == 4:
+            machine = Model4(load_model4_rom(str(self.rom_path)),
+                             fdc=self.fdc)
         else:
             kwargs = {"ei": self.ei}
             if self.ram_size is not None:
@@ -89,8 +96,13 @@ class FrontendController:
 
     def boot_to_ready(self) -> None:
         """Walk the ROM's cold-start prompts to the BASIC READY prompt."""
-        if self.model == 3:
-            self._wait_for("Cass?")
+        if self.model in (3, 4):
+            # The Model 4 ROM spells the first prompt "Cass ?" rather than
+            # the Model III's "Cass?"; accept both spellings here.
+            if self.model == 4:
+                self._wait_for_any(("Cass?", "Cass ?"))
+            else:
+                self._wait_for("Cass?")
             self.tap("ENTER")
             self._wait_for("Memory Size?")
             self.tap("ENTER")
@@ -98,6 +110,14 @@ class FrontendController:
             self._wait_for("MEM SIZE?")
             self.tap("ENTER")
         self._wait_for("READY")
+
+    def _wait_for_any(self, texts, limit: int = 800) -> None:
+        for _ in range(limit):
+            screen = self.machine.video.screen_text()
+            if any(text in screen for text in texts):
+                return
+            self.machine.run_frames(1)
+        raise RuntimeError(f"ROM did not reach any of {texts!r}")
 
     def _wait_for(self, text: str, limit: int = 800) -> None:
         if text in self.machine.video.screen_text():
@@ -198,7 +218,7 @@ class FrontendController:
         motor = "ON" if getattr(cas, "motor", False) else "off"
         tape = ("running" if self.tape_running else
                 "armed" if self.tape_armed else "empty")
-        model = f"Model {'III' if self.model == 3 else 'I'}"
+        model = {1: "Model I", 3: "Model III", 4: "Model 4"}[self.model]
         if self.model == 1:
             model += f" {self.level.replace('level', 'Level ')}"
         return (f"{model}  T={self.machine._t:,}  motor {motor}  "
@@ -307,8 +327,11 @@ class FrontendController:
         cas = self.machine.bus.cassette
         if not getattr(cas, "motor", False):
             return
+        # M4-1 uses the Model III-compatible cassette dialect and clock; the
+        # media layer gains a distinct Model 4 profile with FAST timing.
+        media_model = 3 if self.model == 4 else self.model
         transitions = wav_to_transitions(
-            self._pending_tape, model=self.model,
+            self._pending_tape, model=media_model,
             bit_rate=self._pending_tape.bit_rate,
             cpu_hz=self.cpu_hz, t0=self.machine._t + 50_000)
         cas.in_transitions = transitions

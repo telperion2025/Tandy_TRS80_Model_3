@@ -1,4 +1,4 @@
-"""Versioned, explicit save states for Model I and Model III machines.
+"""Versioned, explicit save states for Model I, III and 4 machines.
 
 Only architectural / machine state is serialized.  The ROM is identified by
 a SHA-256 digest (never copied into a snapshot), attached disk media must be
@@ -41,6 +41,7 @@ BUS_SCALARS = (
     "enaltset", "modsel", "cas_motor", "cas_select", "cas_in_level",
     "cas_in_bit500", "cas_in_bit1500", "cas_out", "printer_status",
     "rtc_pending", "drvsel", "_fdc_acc", "t",
+    "opreg", "crtc_select", "sounder", "fast",
 )
 
 FDC_SKIP = {"bus", "drives", "_pending", "_done"}
@@ -115,6 +116,15 @@ def capture(machine) -> dict:
             for drive in fdc.drives
         ],
     }
+    # Model 4 additions are optional so Model I/III snapshots stay readable.
+    if hasattr(bus, "memory"):
+        snapshot["memory"] = bytes(bus.memory)
+    if hasattr(bus, "vram_pages"):
+        snapshot["vram_pages"] = [bytes(page) for page in bus.vram_pages]
+    if getattr(bus, "bank_ram", None) is not None:
+        snapshot["bank_ram"] = bytes(bus.bank_ram)
+    if hasattr(bus, "crtc_regs"):
+        snapshot["crtc_regs"] = dict(bus.crtc_regs)
     return snapshot
 
 
@@ -132,10 +142,31 @@ def restore(machine, snapshot: dict) -> None:
         setattr(machine.cpu, key, value)
     for key, value in snapshot["clock"].items():
         setattr(machine, key, copy.deepcopy(value))
-    bus.ram[:] = snapshot["ram"]
-    bus.vram[:] = snapshot["vram"]
+    if "memory" in snapshot and hasattr(bus, "memory"):
+        if len(snapshot["memory"]) != len(bus.memory):
+            raise ValueError("save state RAM size does not match")
+        bus.memory[:] = snapshot["memory"]
+    else:
+        bus.ram[:] = snapshot["ram"]
     for key, value in snapshot["bus"].items():
         setattr(bus, key, copy.deepcopy(value))
+    if "vram_pages" in snapshot:
+        pages = snapshot["vram_pages"]
+        if not hasattr(bus, "vram_pages") or len(pages) != len(bus.vram_pages):
+            raise ValueError("save state VRAM layout does not match")
+        for page, saved in zip(bus.vram_pages, pages):
+            page[:] = saved
+        bus.vram = bus.vram_pages[bus.video_page]
+    else:
+        bus.vram[:] = snapshot["vram"]
+    if "bank_ram" in snapshot:
+        bank = getattr(bus, "bank_ram", None)
+        if bank is None or len(snapshot["bank_ram"]) != len(bank):
+            raise ValueError("save state bank layout does not match")
+        bank[:] = snapshot["bank_ram"]
+    if "crtc_regs" in snapshot and hasattr(bus, "crtc_regs"):
+        bus.crtc_regs.clear()
+        bus.crtc_regs.update(snapshot["crtc_regs"])
     for obj_key, saved in (("keyboard", snapshot["keyboard"]),
                            ("cassette", snapshot["cassette"])):
         target = machine.keyboard if obj_key == "keyboard" else bus.cassette

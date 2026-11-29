@@ -18,9 +18,11 @@ from model1.keyboard import KEY_MATRIX as KEY_MATRIX1
 from model1.keyboard import KEYBOARD_SHIFTED as SHIFTED_KEY1
 from model1.keyboard import typing_key as typing_key1
 
-MATRICES = {1: KEY_MATRIX1, 3: KEY_MATRIX3}
-SHIFT_TABLES = {1: SHIFTED_KEY1, 3: SHIFTED_KEY3}
-TYPING = {1: typing_key1, 3: typing_key3}
+# The Model 4 uses the Model III keyboard matrix in compatibility mode and
+# for native BASIC; the 4P's extra keys are a later frontend concern.
+MATRICES = {1: KEY_MATRIX1, 3: KEY_MATRIX3, 4: KEY_MATRIX3}
+SHIFT_TABLES = {1: SHIFTED_KEY1, 3: SHIFTED_KEY3, 4: SHIFTED_KEY3}
+TYPING = {1: typing_key1, 3: typing_key3, 4: typing_key3}
 
 # Keysyms that never produce a character we should send to the TRS-80.
 MODIFIER_KEYSYMS = frozenset({
@@ -57,12 +59,14 @@ KEYSYM_CHARS = {
 
 
 def normalise_model(model: int | str) -> int:
-    """Accept ``1``/``3``, ``'m1'``/``'m3'`` or ``'model1'`` spellings."""
+    """Accept ``1``/``3``/``4``, ``'m1'``/``'m3'``/``'m4'`` spellings."""
     text = str(model).lower()
     if text in ("1", "m1", "model1"):
         return 1
     if text in ("3", "m3", "model3"):
         return 3
+    if text in ("4", "m4", "model4", "model iv"):
+        return 4
     raise ValueError(f"unknown TRS-80 model: {model!r}")
 
 

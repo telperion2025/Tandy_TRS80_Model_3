@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Tkinter desktop frontend for the Model I / Model III emulators.
+"""Tkinter desktop frontend for the Model I / III / 4 emulators.
 
 Run one of:
 
     python3 -m ui.tk_frontend --model m3
+    python3 -m ui.tk_frontend --model m4
     python3 -m ui.tk_frontend --model m1 --level level2
     python3 -m ui.tk_frontend --model m1 --level level1
     python3 -m ui.tk_frontend --model m3 --fdc
@@ -11,6 +12,8 @@ Run one of:
 Model I uses its real 384x192 dot raster.  Model III is drawn from the
 64x16 character grid (with real 2x3 graphics squots and MODSEL latching),
 because that machine has no separate pixel framebuffer in the core yet.
+Model 4 currently uses that same grid in its Model III compatibility mode;
+native 80x24 rendering is a later stage.
 
 Host keys map through :mod:`ui.keymap`: letters/punctuation go through the
 ROM shift tables, Escape is BREAK, Home/Clear is CLEAR, and the arrow keys,
@@ -449,15 +452,15 @@ class SoundWindow(tk.Toplevel):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", default="m3", choices=["m1", "m3"])
+    parser.add_argument("--model", default="m3", choices=["m1", "m3", "m4"])
     parser.add_argument("--level", default="level2",
                         choices=["level1", "level2"],
-                        help="Model I BASIC level (ignored for Model III)")
+                        help="Model I BASIC level (ignored for Models III/4)")
     parser.add_argument("--rom", help="override the bundled ROM path")
     parser.add_argument("--ei", action="store_true",
                         help="Model I: attach the Expansion Interface")
     parser.add_argument("--fdc", action="store_true",
-                        help="Model III: attach the WD1793")
+                        help="Model III/4: attach the WD1793")
     parser.add_argument("--scale", type=int, default=None,
                         help="display scale (Model I defaults to 2)")
     parser.add_argument("--interval", type=int, default=20,

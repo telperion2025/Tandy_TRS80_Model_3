@@ -1,8 +1,8 @@
 # Tandy TRS80 Model 3
 
-From-scratch emulator of the Tandy TRS-80 Model III, in Python, targeting macOS and Linux. Now extended to also emulate the **TRS-80 Model I (1977)** — see the Model I section below.
+From-scratch emulator of the Tandy TRS-80 Model III, in Python, targeting macOS and Linux. Now extended to also emulate the **TRS-80 Model I (1977)** and the **TRS-80 Model 4 (1983)** in Model III compatibility mode — see the Model I and Model 4 sections below.
 
-Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`); Model I in `docs/trs80-model-1/design-spec.md`.
+Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`); Model I in `docs/trs80-model-1/design-spec.md`; Model 4 in `docs/trs80-model-4/design-spec.md` (port/bit reference in `docs/trs80-model-4/port-tables.md`).
 
 ## Status
 
@@ -18,6 +18,23 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   `BIT n,(HL)`/`BIT n,(IX+d)`; R sticky bit 7.
 - `tests/test_z80_core.py` — smoke suite (all pass) plus regression
   checks from the 2026-11-27 review and the Stage 4 `INI` boot-path fix.
+
+**M4-1 (Model 4 compatibility boot): COMPLETE.**
+
+- `machine/model4.py` — `Model4Bus(Model3Bus)` adds OPREG `0x84` maps 0–3,
+  the 2K video/page view, 128K bank-copy bits, CRTC/sound latches and the
+  `0xEC`/`0xFF` FAST bit. Map 0 keeps the validated Model III memory and
+  port law; `Model4` uses the 2.0275 MHz / 25 Hz compatibility clock until
+  FAST selects the gate-array timing.
+- `roms/model4.rom.b64` boots the real Model 4 ROM v1 to BASIC `READY`
+  (`Cass ?` → `Memory Size?` → banner), and `PRINT 9` works through the
+  shared Tk-free `FrontendController`.
+- `tools/run_m4_acceptance.py` drives the **unchanged** Model III Stage 1–5
+  suites against `Model4` by swapping the imported machine symbols; the
+  only text adjustment is the ROM's `Cass ?` spelling in the harness.
+- Verify with `python3 -m tests.test_model4` and
+  `python3 -m tools.run_m4_acceptance all`. Native 80×24, FAST and real DOS
+  boots remain M4-2/M4-3/M4-4 work.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 
@@ -266,9 +283,11 @@ and host-key coverage; external trs80gp timing cross-check complete.**
 - `ui/tk_frontend.py` — the Tk app: live display, status bar, View-menu line
   printer and sound-monitor panels (text save / 8-bit WAV export), plus menus
   for reset, CAS/WAV load, CSAVE capture/export, save states and zoom. Run it with
-  `python3 -m ui.tk_frontend --model m3` or
+  `python3 -m ui.tk_frontend --model m3`,
+  `python3 -m ui.tk_frontend --model m4`, or
   `python3 -m ui.tk_frontend --model m1 --level level2` (`--level level1`,
   `--ei`, `--fdc`, `--rom`, `--scale` and `--no-boot` are also available).
+  Model 4 currently renders through the 64×16 compatibility grid.
 - `tests/test_stage6_frontend.py` — headless acceptance: key-map/rendering
   helpers, plus real-ROM boots, host typing, CSAVE → CAS/WAV → CLOAD → LIST for
   both models, MODSEL views, save-state round trips, and printer/sound capture
@@ -328,12 +347,13 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 
 Next: the remaining approximation is flat Model III video wait states; the
 generic boot/`PRINT 9` trace does not exercise it. Floppy hardware is in
-place, but real TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS boot validation (on both
-machines) awaits a preserved system-disk image under the ROM and disk-image
-policy; synthetic reconstructions remain a parallel goal. The Model I
-TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter frontend in `ui/`
-supports both machines, including optional line-printer and cassette-aux sound
-panels; a curses frontend remains open.
+place, but real TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS boot validation on the
+Model I/III awaits preserved system-disk images. Model 4 TRSDOS 6 / LS-DOS
+6.3 / CP/M 3 development disks are now curated under the ROM and disk-image
+policy; booting them (M4-3/M4-4) and synthetic equivalents remain open. The
+Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter frontend in
+`ui/` supports all three machines, including optional line-printer and
+cassette-aux sound panels; a curses frontend remains open.
 
 ## ROM and disk-image policy
 

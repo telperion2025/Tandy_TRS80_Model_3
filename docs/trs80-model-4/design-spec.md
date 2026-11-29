@@ -81,7 +81,8 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
 
 ## 4. Component design
 
-- **CPU**: `z80/core.py` unchanged; 4 MHz T/frame budget in `model4.py`.
+- **CPU**: `z80/core.py` unchanged; `machine/model4.py` keeps the 2.0275 MHz
+  compatibility budget for M4-1 and holds the 4 MHz/FAST constants for M4-2.
 - **Machine**: `model4/` (or `machine/model4.py`) wrapping the Model III
   bus with the map register, 80×24 video page set and WD1770 FDC.
 - **Video**: extend the Model III cell renderer to 80×24 with two VRAM
@@ -100,10 +101,15 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
    `disks/lsdos-6.03.01-1h-set1.dmk` and
    `disks/cpm-plus-3.0-model4-1.dmk`. Synthetic equivalents remain the
    preferred redistributable alternative and a standing goal.
-2. **M4-1 — Model III-compat boot**: map register + ROM banking; real
-   Model 4 ROM boots to BASIC `READY` in 64×16 mode; the **entire
-   existing Model III test suite (Stages 1–5) must pass on the Model 4
-   in III mode** — that is the acceptance gate.
+2. **M4-1 — Model III-compat boot (COMPLETE)**: `machine/model4.py`
+   implements the map register + ROM banking, the real 14K ROM boots to
+   BASIC `READY` in 64×16 mode, and the **entire unchanged Model III Stage
+   1–5 suite passes on the Model 4 in III mode** through
+   `tools/run_m4_acceptance.py`. `tests/test_model4.py` covers the new
+   OPREG/FAST/CRTC/banking/state behaviour. M4-1 deliberately keeps the
+   compatibility clock at 2.0275 MHz / 25 Hz so the unchanged tests' frame
+   timing and key-scan cadence hold; FAST switching is prepared but is
+   exercised in M4-2.
 3. **M4-2 — 4 MHz + 80×24 + banking**: `0x84` bit 2 video mode, second VRAM
    page, 80-column render, 128K bank tests (LDOS 6 `MEMORY`-style probe).
 4. **M4-3 — WD1770 floppy**: synthetic-disk boot through the real ROM
@@ -119,3 +125,14 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
   (ROM mapped out, 80×24 active).
 - CP/M 3.0 boots to `A>` and runs a simple .COM (e.g. the ZEXDOC
   harness, reusing this repo's CP/M ZEX runner).
+
+M4-1 verification:
+
+```sh
+python3 -m tests.test_model4
+python3 -m tools.run_m4_acceptance all
+```
+
+The launcher injects `Model4`/`Model4Bus` into the unchanged Stage 1–5
+modules before import and normalizes only the real ROM's `Cass ?` spelling to
+the Model III assertion text; no existing test file is modified.
