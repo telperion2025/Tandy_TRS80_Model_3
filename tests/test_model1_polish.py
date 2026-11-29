@@ -149,8 +149,24 @@ def test_timing():
           all(len(r["keys"]) >= 12 for r in golden["runs"].values()))
 
 
-def main():
-    which = sys.argv[1] if len(sys.argv) > 1 else "all"
+def main(argv=None):
+    valid = {"all", "video", "sound", "timing"}
+    if argv is None:
+        args = list(sys.argv)
+        which = args[1] if len(args) > 1 else "all"
+    else:
+        args = list(argv)
+        # Accept either ["selector"] or a full ["prog", "selector"].
+        if not args:
+            which = "all"
+        elif len(args) > 1 and args[0] not in valid:
+            which = args[1]
+        else:
+            which = args[0]
+    if which not in valid:
+        print(f"unknown selector: {which!r} "
+              f"(expected one of: {', '.join(sorted(valid))})", file=sys.stderr)
+        return 1
     if which in ("all", "video"):
         test_video()
     if which in ("all", "sound"):
@@ -162,9 +178,10 @@ def main():
         print(f"{len(FAILURES)} FAILURE(S):")
         for f in FAILURES:
             print("  -", f)
-        sys.exit(1)
+        return 1
     print("ALL MODEL I POLISH TESTS PASSED")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
