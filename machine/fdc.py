@@ -56,6 +56,7 @@ class WD1793:
     step_cycles = STEP_CYCLES
     head_load_cycles = HEAD_LOAD_CYCLES
     settle_cycles = DELAY_15MS_CYCLES
+    command_commit_cycles = 0          # FD1793: original fixed command delay
 
     def __init__(self, bus=None, index_period: int = DEFAULT_INDEX_PERIOD,
                  index_width: int = DEFAULT_INDEX_WIDTH):
@@ -308,7 +309,12 @@ class WD1793:
     # ------------------------------------------------------------ type I
     def _type_i(self, cmd: int) -> None:
         op = cmd & 0xF0
-        delay = self.step_cycles[cmd & 0x03]
+        # A command write has a short register-commit/recovery interval before
+        # the controller begins the timed operation.  The WD1773 data sheet
+        # gives 16 us (MFM) / 32 us (FM); 24 cycles at 1 MHz sits inside that
+        # window and also keeps polling bootloaders from re-issuing a Type I
+        # command in the status-read gap.  [C per WD177X data sheet]
+        delay = self.step_cycles[cmd & 0x03] + self.command_commit_cycles
         head = HEAD_LOADED if cmd & 0x08 else 0
         verify = bool(cmd & 0x04)
         if head:
@@ -576,4 +582,5 @@ class WD1773(WD1793):
 
     step_cycles = (6_000, 12_000, 20_000, 30_000)
     settle_cycles = 30_000
+    command_commit_cycles = 24        # register recovery, 16-32 us [C]
     # head_load_cycles stays at 30 ms (30_000) on both controllers.

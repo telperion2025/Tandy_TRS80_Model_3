@@ -200,9 +200,10 @@ Original PAL Model 4 boards use an FD1793 on a separate card; gate-array
 boards and the 4D use a WD1773 on the main board. The 1773 is advertised as
 software-compatible with the 1793; the practical differences are step/settle
 timing and the Ready/precomp line. **[C/S]** The emulator fits a `WD1773`
-profile for the Model 4: 6/12/20/30 ms steps and 30 ms E/V settle, while the
-Model III `WD1793` profile keeps 6/12/20/40 ms and 15 ms E. Port `0xF4` bit 5
-is latched as host precomp only; flux-level precomp is out of scope.
+profile for the Model 4: 6/12/20/30 ms steps, 30 ms E/V settle and a
+24-cycle register-commit interval, while the Model III `WD1793` profile keeps
+6/12/20/40 ms, 15 ms E and no added commit interval. Port `0xF4` bit 5 is
+latched as host precomp only; flux-level precomp is out of scope.
 `tests/test_wd1773.py` pins the profile split.
 
 ## Cassette, sound, printer and 4P additions

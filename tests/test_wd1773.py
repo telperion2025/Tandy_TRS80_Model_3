@@ -70,7 +70,7 @@ def test_bus_controller_classes():
 
 def test_step_timing():
     print("Type I step timings (r = 3):")
-    for klass, expected in ((WD1793, 40_000), (WD1773, 30_000)):
+    for klass, expected in ((WD1793, 40_000), (WD1773, 30_024)):
         fdc = klass()
         fdc.command(0x13)             # Seek, r=3, no verify, no head load
         delay = fdc._pending['delay'] if fdc._pending else None
@@ -83,6 +83,9 @@ def test_step_timing():
               f"{delay} vs {expected + 30_000}")
     check("WD1773 step_r3 is 30 ms", WD1773.step_cycles[3] == 30_000,
           str(WD1773.step_cycles))
+    check("WD1773 commit/recovery is 24 cycles",
+          WD1773.command_commit_cycles == 24 and
+          WD1793.command_commit_cycles == 0)
     check("WD1793 step_r3 stays 40 ms", WD1793.step_cycles[3] == 40_000,
           str(WD1793.step_cycles))
 

@@ -60,9 +60,9 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   ROM shows an 80×24 monitor, `DIR` lists a synthetic directory and `B` reads
   the disk boot sector through the shared 179x port law
   (`tests/test_model4.py synthrom`). The Model 4 fits a WD1773 timing profile
-  (30 ms r=3 step and 30 ms E/V settle) while the Model III keeps the FD1793
-  values (`tests/test_wd1773.py`); flux-level precomp remains intentionally
-  unmodelled.
+  (30 ms r=3 step, 30 ms E/V settle and a 24-cycle register-commit interval)
+  while the Model III keeps the FD1793 values (`tests/test_wd1773.py`);
+  flux-level precomp remains intentionally unmodelled.
 
 **M2 (Model II, 1980): COMPLETE for the v2 scope.**
 

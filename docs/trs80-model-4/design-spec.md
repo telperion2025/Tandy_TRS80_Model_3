@@ -130,8 +130,9 @@ page-0/page-1 order at `0xF800`.
    sufficient for these boots once `DR` is writable while BUSY, as on real
    hardware. The clean-room ROM/disk pair in `machine/model4_synthetic.py`
    provides a portable Model 4 bootstrap and is covered by
-   `tests/test_model4.py synthrom`. The WD1773 profile uses 30 ms r=3 steps
-   and 30 ms E/V settle while the Model III FD1793 keeps 40 ms/15 ms
+   `tests/test_model4.py synthrom`. The WD1773 profile uses 30 ms r=3 steps,
+   30 ms E/V settle and a 24-cycle register-commit interval while the Model
+   III FD1793 keeps 40 ms/15 ms and no added commit interval
    (`tests/test_wd1773.py`); flux-level precomp is intentionally unmodelled.
 5. **M4-4 — CP/M (COMPLETE)**: the curated CP/M 3 image boots to `A>`, runs
    `DIR` and executes the on-disk `DATE.COM` application, returning to the
