@@ -67,6 +67,16 @@ def test_model3_raster():
     check("non-VRAM JP has no waits", m.step(), 10)
     check("next write waits to retrace", m.step(), 112)
 
+    # The TRM also lists the last four lines of each 12-line character block
+    # as BLANK*.  trs80gp 2.5.8 bus traces keep WAITing through those lines,
+    # so the fitted law deliberately has no separate CG-blank gate.  [C]
+    m.bus.last_wait_states = 0
+    displayed = m.bus.video_wait_states(0x3C00, True, 75)
+    m.bus.last_wait_states = 0
+    cg_blank = m.bus.video_wait_states(0x3C00, True, 8 * 128 + 75)
+    check("CG blank lines wait like displayed lines",
+          (displayed, cg_blank), (29, 29))
+
     # Same WAIT-sample phase in an undisplayed row: no hold.
     m.cpu.pc = 0x4003
     m.cpu.h, m.cpu.l = 0x3C, 0x10
