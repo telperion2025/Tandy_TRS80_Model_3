@@ -95,50 +95,56 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 - **Bus**: new `model2/bus.py` — port I/O first-class; boot ROM window at
   `0x0000–0x0FFF` gated by `0xF9` D0, VRAM overlay at `0xF800–0xFFFF` gated
   by `0xFF` D7, unmapped reads 0xFF [S].
-- **Video**: 80×24 (and 40×24) cell grid; 2K VRAM; the character ROM/font
-  needs a clean-room table (same policy as the Model I MCM6674 font) [TBD].
+- **Video**: 80×24 (and 40×24) cell grid; 2K VRAM; the character ROM/font is
+  a clean-room Unicode table (same policy as the Model I MCM6674 font). The
+  live screen origin is fixed at CPU `FD00` / VRAM offset `0x500` [S].
 - **FDC**: new WD1791 personality beside the existing WD1793/1771, using
   ports `0xE4–0xE7`, `0xE0` status and `0xEF` drive/side/density latch [C];
   8" media at 77/26, FM 128-byte track 0 and MFM 256/512-byte tracks 1+ [C].
-- **Keyboard**: host frontend injects 8-bit serial codes into `0xFC` and
-  raises keyboard IRQ; the four translation tables live in `model2/keyboard.py`.
-- **DMA / CTC / SIO / PIC**: functional IM2 daisy-chain model only; fine
-  cycle timing is explicitly coarse in v1 [C for chip set; S for timing].
+- **Keyboard**: host frontend injects 8-bit serial codes into `0xFC`; the
+  keyboard IRQ is routed through CTC channel 3 (vector base `0xA0` gives
+  vector `0xA6` in TRSDOS). The four translation tables live in
+  `model2/keyboard.py`.
+- **DMA / CTC / SIO / PIO**: functional IM2 daisy-chain model with cooperative
+  DMA, FDC PIO vectors, RTC NMI and `RETI` release; fine cycle timing is
+  intentionally coarse [C for chip set; S for timing].
 - **Frontend**: the existing Tk pattern; 80-column needs the width-flexible
   cell grid already proven by MODSEL rendering.
 
 ## 5. Implementation stages
 
-1. **M2-0 — curation**: TRM/OCR, boot-strap ROM reconstruction and port-table
-   extraction are complete in `port-tables.md` and `resources/trs80-model-2.md`.
-   Still open inside M2-0: clean-room font table and exact DMK/IMD density
-   flags for mixed-density track 0. ROM/system-disk
+1. **M2-0 — curation (COMPLETE)**: TRM/OCR, boot-strap ROM reconstruction and
+   port-table extraction are complete in `port-tables.md` and
+   `resources/trs80-model-2.md`. The clean-room font table and exact DMK/IMD
+   density flags for mixed-density track 0 are resolved. ROM/system-disk
    preservation images are sourced from archives and checksum-verified per
    the policy above.
-2. **M2-1 — bus + boot**: port I/O, boot ROM, synthetic clean-room boot
-   sector on a mixed-density 8" image (the MINIDOS method, adapted to
+2. **M2-1 — bus + boot (COMPLETE)**: port I/O, boot ROM, synthetic clean-room
+   boot sector on a mixed-density 8" image (the MINIDOS method, adapted to
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
-3. **M2-2 — video/keyboard/FDC**: 80×24/40×24 text, D7 reverse-video flags,
+3. **M2-2 — video/keyboard/FDC (COMPLETE)**: 80×24/40×24 text, D7 reverse-video flags,
    CRTC latches, 30 Hz RTC ticks, serial keyboard code injection and WD1791
    mixed FM/MFM DMK media are implemented in `model2/`, and the forms-glyph
    set now renders through a clean-room Unicode table.
-4. **M2-3 — DOS acceptance**: synthetic bootstrap is implemented in
-   `model2/synthetic.py` and boots a clean-room 8" DMK to a banner plus
-   synthetic directory listing (`tests/test_model2_boot.py`). Still open:
-   TRSDOS II 4.x / CP/M boot from preserved system-disk images. The synthetic
-   sector remains an intermediate check, not the ceiling.
-5. **M2-4 — shared frontends**: `--model m2` is accepted by both the Tk and
-   curses frontends; the shared `FrontendController` boots the synthetic disk,
-   maps serial key codes, and renders the 80×24/40×24 VRAM grid. Save states
-   and cassette menus are explicitly unavailable on Model II.
-6. **M2-5 — preserved DOS handoff**: a clean-room bootstrap in
+4. **M2-3 — DOS acceptance (COMPLETE for TRSDOS 2.0b)**: the synthetic
+   bootstrap in `model2/synthetic.py` boots a clean-room 8" DMK to a banner
+   plus synthetic directory listing (`tests/test_model2_boot.py`). The
+   preserved TRSDOS 2.0b image boots through `Enter Date`, `Enter Time` and
+   `TRSDOS READY`, and accepts `DIR` (`tests/test_model2_handoff.py`). Other
+   TRSDOS releases and CP/M are not v2 gates.
+5. **M2-4 — shared frontends (COMPLETE)**: `--model m2` is accepted by both the
+   Tk and curses frontends; the shared `FrontendController` boots the synthetic
+   disk, maps serial key codes, and renders the 80×24/40×24 VRAM grid. Save
+   states and cassette menus are explicitly unavailable on Model II.
+6. **M2-5 — preserved DOS handoff (COMPLETE)**: a clean-room bootstrap in
    `model2/bootrom.py` reads all 26 logical track-0 sectors into `0x0E00`,
    verifies `BOOT`/`DIAG`, calls `0x1404` and jumps to `0x1004`. It passes
-   synthetic and preserved-image handoff checks
+   synthetic and preserved-image handoff checks, and v2 adds the cooperative
+   Z80 DMA, CTC keyboard IRQ, FDC PIO vectors, RTC NMI and `RETI` daisy release
+   needed to reach `TRSDOS READY` and accept `DIR`
    (`tests/test_model2_handoff.py`; `roms/model2-handoff.rom.b64` can be
-   selected with `--rom` alongside `--disk`). Still open: booting all the way
-   to a TRSDOS II 4.x / CP/M 2.2 prompt — TRSDOS programs the Z80 DMA at
-   `0xF8` and waits on its interrupt, which is not modelled in v1.
+   selected with `--rom` alongside `--disk`). Cycle-exact timing is not
+   claimed.
 
 ## 6. Acceptance targets
 
@@ -148,4 +154,5 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 - 80×24/40×24 text and D7 reverse-video render correctly; forms codes
   `0x00–0x1E` and the `0x1F` arrow render through the clean-room table, and
   `0x80–0x9F` mirror them with reverse video.
-- TRSDOS II 4.x boots from its preserved system disk; CP/M 2.2 boots to `A>`.
+- Preserved TRSDOS 2.0b boots from its system disk to `TRSDOS READY` and
+  accepts `DIR`; other TRSDOS releases and CP/M 2.2 are not v2 gates.

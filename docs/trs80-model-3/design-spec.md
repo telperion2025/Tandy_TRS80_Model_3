@@ -6,7 +6,7 @@ Build a from-scratch emulator of the Tandy Radio Shack **TRS-80 Model III** (198
 
 Out of scope for v1: sound card extras, gate-level accuracy. The machine to emulate is the base Model III: Z80, 16–48K RAM, cassette, optional internal floppy.
 
-**Family extension (2026-11-29):** the repo now also designs the **TRS-80 Model II** (port-I/O business machine, WD1791, 8" floppies, BIOS-on-disk) and the **TRS-80 Model IV / 4/4P/4D** (Model III superset: 4 MHz, 80×24, banked 128K, WD1770/1773, TRSDOS 6 and CP/M 3). Their specifications live at `docs/trs80-model-2/design-spec.md` and `docs/trs80-model-4/design-spec.md`; the Model 4 reuses the Model III layers directly, the Model II reuses only the CPU core and host tooling. Stages M2/M4 are sequenced after the Model I/III open items.
+**Family extension (2026-11-29):** the repo now also implements the **TRS-80 Model II** (port-I/O business machine, WD1791, 8" floppies, BIOS-on-disk) and the **TRS-80 Model IV / 4/4P/4D** (Model III superset: 4 MHz, 80×24, banked 128K, WD1770/1773, TRSDOS 6 and CP/M 3). Their specifications live at `docs/trs80-model-2/design-spec.md` and `docs/trs80-model-4/design-spec.md`; the Model 4 reuses the Model III layers directly, the Model II reuses only the CPU core and host tooling. Model II v2 and Model 4 M4-1/M4-2/M4-3 are complete; general Model 4 CP/M `.COM` support remains in progress.
 
 **ROM and disk-image policy (2026-11-29):** ROM dumps and proprietary system disks are no longer treated as legal blockers. This project is historical preservation and digital archaeology of a discontinued, 40-plus-year-old product line: ROM and system-disk images may be committed for development and testing under the repository's ROM and disk-image policy (main README) — checksum-verified, base64-wrapped, private to this repo, never publicly redistributed. Sourcing them from preservation archives (trs-80.com, the Internet Archive, emulator ROM collections) is a curation task, not an acceptance blocker.
 
@@ -108,8 +108,8 @@ derives SHIFT from the typed character; `ui/render.py` supplies the Model I
 PPM raster cell geometry and Model III text/graphics helpers. Model III is
 drawn from the 64×16 character grid with real `graphics_rows()` squots and
 MODSEL latching (there is no separate Model III pixel framebuffer in the
-core). A terminal/`curses` frontend remains future work; the View menu already
-offers line-printer and cassette-aux sound panels.
+core). A terminal/`curses` frontend is implemented in `ui/curses_frontend.py`;
+the View menu already offers line-printer and cassette-aux sound panels.
 
 ## 5. Module architecture
 
@@ -123,7 +123,8 @@ trs80/
 ui/
   frontend.py     # Tk-free controller (boot, keys, tape, states)
   keymap.py  render.py
-  tk_frontend.py  # Tk window (curses frontend still TBD)
+  tk_frontend.py  # Tk window
+  curses_frontend.py  # terminal frontend
 cli.py          # boot, mount disk, convert WAV, disassemble
 tests/  assets/
 ```
@@ -136,7 +137,7 @@ tests/  assets/
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
 5. **Stage 4 — floppy**: COMPLETE at the hardware/synthetic-boot level (2026-11-28). WD1793 at `0xF0–0xF3`, JV1/JV3/DMK content-fingerprinted images, real-ROM boot of a clean-room synthetic DOS sector at `0x4300` and a `DIR` command. Full TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS boot remains open pending the sourcing and committing of a preserved system-disk image (ROM and disk-image policy, section 1); see the Stage 4 validation section.
 6. **Stage 5 — polish**: COMPLETE for cassette containers, save states, host keys and MODSEL rendering (2026-11-28). `media/cassette_media.py` round-trips CAS/WAV at 250/500/1500 baud; `state.py` provides explicit versioned snapshots; `typing_key()` covers lowercase and shifted punctuation; `Video.screen_text_32()` renders the MODSEL latch without changing `screen_text()`. The Model I trs80gp timing cross-check is complete (`docs/trs80-model-1/trs80gp-comparison.md`), including a targeted R-register probe that replaced the +2/instruction approximation with per-M1-fetch increments and a 64-case BIT probe that settled X/Y from WZ/MEMPTR; Model III video wait states are now cycle-driven: the Z80 core reports each memory M-cycle's WAIT-sample T-state and the bus holds VRAM accesses until BLANK*, fitted against trs80gp 2.5.8 bus traces (`tests/test_video_timing.py`), while sound/printer panels are now available in the Tk frontend.
-7. **Stage 6 — Tkinter frontend**: COMPLETE (2026-11-28). One `tkinter` window supports both models via `ui/`; `FrontendController` is Tk-free and acceptance-tested headlessly by `tests/test_stage6_frontend.py` (real-ROM boot, typing, CSAVE→CAS/WAV→CLOAD→LIST, MODSEL, save states, printer capture and cassette-aux WAV export on both machines). Model I uses its 384×192 dot raster; Model III draws the 64×16 grid with graphics squots. A curses frontend remains open.
+7. **Stage 6 — host frontends**: COMPLETE (2026-11-28). One `tkinter` window supports the Model I and Model III via `ui/`, and the shared `FrontendController` now hosts all four family machines; it is Tk-free and acceptance-tested headlessly by `tests/test_stage6_frontend.py` (real-ROM boot, typing, CSAVE→CAS/WAV→CLOAD→LIST, MODSEL, save states, printer capture and cassette-aux WAV export on Models I and III). Model I uses its 384×192 dot raster; Model III draws the 64×16 grid with graphics squots. The `curses` frontend is implemented in `ui/curses_frontend.py` and tested by `tests/test_curses_frontend.py`; Model II is covered by `tests/test_model2_frontend.py`.
 
 ### Stage 3 validation (2026-11-28)
 

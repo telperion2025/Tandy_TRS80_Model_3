@@ -40,7 +40,7 @@ DEFAULT_LEVELS = frozenset({"level1", "level2"})
 
 
 class FrontendController:
-    """Drive one Model I, Model III or Model 4 machine from a host frontend."""
+    """Drive one Model I, II, III or Model 4 machine from a host frontend."""
 
     def __init__(self, model: int | str = 3, level: str = "level2", *,
                  rom_path: str | os.PathLike[str] | None = None,

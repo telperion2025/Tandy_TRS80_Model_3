@@ -1,8 +1,8 @@
-# Tandy TRS80 Model 3
+# Tandy TRS-80 Family Emulator
 
-From-scratch emulator of the Tandy TRS-80 Model III, in Python, targeting macOS and Linux. Now extended to also emulate the **TRS-80 Model I (1977)** and the **TRS-80 Model 4 (1983)** in Model III compatibility mode — see the Model I and Model 4 sections below.
+From-scratch emulator of the Tandy TRS-80 family, in Python, targeting macOS and Linux. It supports the **Model III**, **Model I (1977)**, **Model II (1980)** and **Model 4 (1983)**, including Model III compatibility mode and native Model 4 mode.
 
-Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`); Model I in `docs/trs80-model-1/design-spec.md`; Model 4 in `docs/trs80-model-4/design-spec.md` (port/bit reference in `docs/trs80-model-4/port-tables.md`).
+Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`); Model I in `docs/trs80-model-1/design-spec.md`; Model II in `docs/trs80-model-2/design-spec.md` (port/interrupt reference in `docs/trs80-model-2/port-tables.md`); Model 4 in `docs/trs80-model-4/design-spec.md` (port/bit reference in `docs/trs80-model-4/port-tables.md`).
 
 ## Status
 
@@ -57,6 +57,27 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   ROM shows an 80×24 monitor, `DIR` lists a synthetic directory and `B` reads
   the disk boot sector through the WD1793 (`tests/test_model4.py synthrom`).
   Exact WD1773 step/precomp timing remains open.
+
+**M2 (Model II, 1980): COMPLETE for the v2 scope.**
+
+- `model2/` adds the port-I/O business-machine bus, boot-ROM gate, bank/VRAM
+  latch, 80×24 and 40×24 VRAM text, clean-room character table, serial
+  keyboard translation tables, WD1791 FDC, mixed-density 8" DMK/IMD media,
+  Z80 DMA, CTC, FDC PIO and RTC NMI. The live display is rendered from the
+  fixed CPU origin `FD00` (VRAM offset `0x500`).
+- Preserved TRSDOS 2.0b boots through `Enter Date`, `Enter Time` and
+  `TRSDOS READY`, and accepts `DIR`. The preserved-image path is opt-in via
+  `MODEL2_TRSDOS_DISK`; the committed handoff ROM and synthetic disks are
+  clean-room equivalents.
+- `MODEL2_TRSDOS_DISK=... python3 tests/test_model2_handoff.py` verifies the
+  preserved-image handoff; `python3 tests/test_model2.py`,
+  `tests/test_model2_fdc.py`, `test_model2_keyboard.py`, `test_model2_input.py`,
+  `test_model2_glyphs.py`, `test_model2_boot.py`, `test_model2_dma.py` and
+  `test_model2_frontend.py` cover the rest.
+- Model 12/16, Tandy 6000, hard disks, the graphics expansion board, banked
+  RAM beyond base, sound and cycle-exact timing are out of scope; Model II
+  cassette/CAS-WAV operations and save-state menus are unavailable in the
+  frontend.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 
@@ -285,13 +306,14 @@ and host-key coverage; external trs80gp timing cross-check complete.**
   timing/pulses are unchanged, so the golden timing log still matches.
   `tests/test_stage5_polish.py` covers keys, MODSEL and save states.
 
-**Stage 6 (Tkinter host frontend): COMPLETE — one window drives both models.**
+**Stage 6 (host frontends): COMPLETE — one controller drives all four models.**
 
 - `ui/frontend.py` — a Tk-free `FrontendController` that owns all machine
-  interaction: cold-boot to READY, live frame stepping, key press/release
-  through the real matrix + SHIFT tables, CAS/WAV import with motor-triggered
-  delivery, CSAVE capture and CAS/WAV export, save-state save/load, and
-  host-side printer capture and cassette-aux sound capture/export. Keeping it
+  interaction: cold-boot to READY/prompt, live frame stepping, key
+  press/release through the real matrix/serial + SHIFT tables, CAS/WAV import
+  with motor-triggered delivery, CSAVE capture and CAS/WAV export,
+  save-state save/load, and host-side printer capture and cassette-aux sound
+  capture/export where the selected machine supports them. Keeping it
   Tk-free means the whole frontend can be acceptance-tested headlessly.
 - `ui/keymap.py` — maps Tk `keysym`/`char` pairs to matrix key + SHIFT. Physical
   Shift is deliberately ignored: the typed character's case (and punctuation
@@ -299,31 +321,36 @@ and host-key coverage; external trs80gp timing cross-check complete.**
   SHIFT matrix error. Escape = BREAK, Home/Clear = CLEAR; arrows, F1-F3,
   CONTROL and CAPS are matrix keys. [S]
 - `ui/render.py` — PPM conversion for the Model I 384×192 dot raster (loaded
-  into `tkinter.PhotoImage`) and cell/geometry helpers for the Model III 64×16
-  text grid, including `graphics_rows()` 2×3 squots and MODSEL's 32-column
-  layout. No proprietary font data is copied into the frontend.
+  into `tkinter.PhotoImage`), cell/geometry helpers for the Model III/4 64×16
+  and 80×24 text grids, MODSEL's 32-column layout, and the Model II 80×24 /
+  40×24 VRAM grid with reverse video. No proprietary font data is copied into
+  the frontend.
 - `ui/tk_frontend.py` — the Tk app: live display, status bar, View-menu line
   printer and sound-monitor panels (text save / 8-bit WAV export), plus menus
   for reset, CAS/WAV load, CSAVE capture/export, save states and zoom. Run it with
   `python3 -m ui.tk_frontend --model m3`,
-  `python3 -m ui.tk_frontend --model m4`, or
+  `python3 -m ui.tk_frontend --model m4`,
+  `python3 -m ui.tk_frontend --model m2`, or
   `python3 -m ui.tk_frontend --model m1 --level level2` (`--level level1`,
-  `--ei`, `--fdc`, `--rom`, `--scale` and `--no-boot` are also available).
-  Model 4 starts in the 64×16 compatibility grid and switches to 80×24 when
-  software sets OPREG bit 2.
+  `--ei`, `--fdc`, `--rom`, `--disk`, `--scale` and `--no-boot` are also
+  available). Model 4 starts in the 64×16 compatibility grid and switches to
+  80×24 when software sets OPREG bit 2. Model II boots the clean-room synthetic
+  ROM/disk pair by default; `--rom` and `--disk` select other media.
 - `ui/curses_frontend.py` — a text frontend over the same controller, for
   terminals without Tk. It renders `screen_text()` plus a status/key-help
   line; printable keys use the ROM shift tables and arrows/F1-F3/CLEAR/BREAK
   use curses key codes. Run it with
-  `python3 -m ui.curses_frontend --model m3` (or `m4`, `m1`, `--fdc`, `--rom`).
-  F10 or Ctrl-C quits.
+  `python3 -m ui.curses_frontend --model m3` (or `m4`, `m2`, `m1`, `--fdc`,
+  `--rom`, `--disk`). F10 or Ctrl-C quits.
 - `tests/test_stage6_frontend.py` — headless acceptance: key-map/rendering
   helpers, plus real-ROM boots, host typing, CSAVE → CAS/WAV → CLOAD → LIST for
-  both models, MODSEL views, save-state round trips, and printer/sound capture
-  with WAV export.
+  Models I and III, MODSEL views, save-state round trips, and printer/sound
+  capture with WAV export.
   `python3 -m tests.test_stage6_frontend`
-- `tests/test_curses_frontend.py` — headless checks for curses key mapping,
-  terminal grid rendering and Model 4 80×24 text.
+- `tests/test_model2_frontend.py` and `tests/test_curses_frontend.py` — shared
+  controller checks for Model II 80×24/40×24 rendering and serial key codes,
+  plus curses key mapping, terminal grid rendering and Model 4 80×24 text.
+  `python3 -m tests.test_model2_frontend`
   `python3 -m tests.test_curses_frontend`
 
 ROM sources and behavioural oracles are curated in
@@ -365,8 +392,11 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 - `BIT` X/Y is settled: register forms use the operand byte, memory forms use
   WZ/MEMPTR bits 13/11. `tools/bit_flags_probe.py` matches trs80gp 2.5.8 on
   64 cases; INI/IND and OUTI/OUTD undocumented flags are settled too.
-- Video wait states remain a flat +6 T penalty on the Model III; exact
-  M-cycle alignment is still deferred (Model I has no video wait states).
+- Model III video wait states are cycle-driven: the Z80 core reports each
+  memory M-cycle's WAIT-sample T-state and the bus holds VRAM accesses until
+  BLANK*, fitted against trs80gp 2.5.8 (`tests/test_video_timing.py`). The
+  character-generator blank-line gate is still approximated; Model I has no
+  video wait states, and Model II timing is intentionally coarse.
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path)
   and at READY through the real ROMs (Level I reprints `READY`, Level II
   re-prompts with `>`; both abandon a partial line). Cassette unit select
@@ -377,16 +407,18 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
   import/export for both cassette dialects.
 
-Next: the remaining approximation is flat Model III video wait states; the
-generic boot/`PRINT 9` trace does not exercise it. Floppy hardware is in
-place, but real TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS boot validation on the
-Model I/III awaits preserved system-disk images. Model 4 TRSDOS 6 / LS-DOS
-6.3 / CP/M 3 development disks are now curated under the ROM and disk-image
-policy; booting them (M4-3/M4-4) and synthetic equivalents remain open. The
-Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter frontend in
-`ui/` supports all three machines, including optional line-printer and
-cassette-aux sound panels, and `ui/curses_frontend.py` provides the same
-machine control in a terminal when Tk is unavailable.
+Next: the remaining timing approximation is the Model III character-generator
+blank-line gate; the generic boot/`PRINT 9` trace does not exercise it. Floppy
+hardware is in place, but full TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS validation
+on the Model I/III awaits preserved system-disk images. Model 4 TRSDOS 6 /
+LS-DOS 6.3 boots are complete; CP/M 3 reaches `A>` and runs `DIR`, while the
+general `.COM` harness (M4-4) and exact WD1773 step/precomp timing remain
+open. The Model I TRSDOS 2.3 path also lacks an EI boot ROM. Model II v2 boots
+preserved TRSDOS 2.0b to `TRSDOS READY`; its interrupt/CRT timing is
+functional rather than cycle-exact. The Tk frontend in `ui/` supports all four
+machines, including optional line-printer and cassette-aux sound panels, and
+`ui/curses_frontend.py` provides the same machine control in a terminal when
+Tk is unavailable.
 
 ## ROM and disk-image policy
 
