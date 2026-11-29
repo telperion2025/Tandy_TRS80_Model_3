@@ -47,5 +47,23 @@ The previous rule against committing proprietary system disk images is
 deprecated. TRSDOS / LDOS / NEWDOS / DOSPLUS images may be committed to
 `disks/` purely for the purposes of development and testing; unless informed
 otherwise they are presumed to be abandonware (see the ROM and disk-image
-policy in the main README). The files currently in this directory remain
-clean-room synthetic media.
+policy in the main README). The `minidos-*` files above remain clean-room
+synthetic media.
+
+### Preserved Model 4 system disks
+
+These development references were curated for the Model 4 stages. Their
+boot sectors were checked with `machine.disk.load_image`: both DOS disks
+begin `3e 86 d3 84` (`LD A,86H; OUT (84H),A`), which maps out the ROM and
+selects map 2 / 80-column video. The CP/M disk boots through its `0x8100`
+bootstrap without touching port `0x84`.
+
+| File | SHA-256 | MD5 | Source |
+|---|---|---|---|
+| `trsdos-6.02.01-ar-set1.dmk` | `d9ec1ff08d61bbe186af176b01c4d906558b1d41bf3bca3396401a8174ff5c54` | `9c44a80771790062d52988ddf856ca74` | trs-80.com `td4v621b.zip`, Set 1 “Best Image” |
+| `lsdos-6.03.01-1h-set1.dmk` | `803dcda15e6b21348f469060412a48482fd9a08d7f6eff30f7828c358a172ceb` | `6383bc6d805efc4c9fe588cf50b78d5b` | trs-80.com `ld631h4o.zip`, Set 1 “Best Image” |
+| `cpm-plus-3.0-model4-1.dsk` | `d2139c9e7e6785bdc992e23e3c5c7c5520fc2d73a5b4ccea0f9078e09f16580b` | `dd63108bf3ab5b7aac7b1ab7e8fcca0e` | TRS-80 Archives `cpmpls3.zip`, `DRCPM-1.DSK` |
+
+Synthetic Model 4 equivalents remain the preferred portable,
+redistributable alternative and a standing project goal; these preserved
+images are development references only.

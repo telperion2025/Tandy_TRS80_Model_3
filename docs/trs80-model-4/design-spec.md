@@ -34,25 +34,30 @@ emulation cross-checks.
   documented approximation [S].
 - RAM: **64K standard, expandable to 128K** via a banked upper 32K
   (4161/4164 DRAMs; 64×16 vs 80×24 and diskless/16K entry configs exist)
-  [C]. Banking via the memory-map register port `0x84` [S].
-- ROM: **16K banked at `0x0000–0x3FFF`**, switchable out so the full 64K
-  is RAM (TRSDOS 6 does exactly this at boot) [C]. ROM contains a Model
-  III-compatible Level II BASIC plus the Model 4 bootstrap; the dump is a
-  preservation artifact to source and commit base64 like the other ROMs,
-  per the policy below.
-- Video: **80×24** (640×192, 8×8 cells [S]) AND 64×16 Model III mode; 1K
-  video RAM at `0x3C00` with a **second 1K page** [C]. Model 4 mode is
-  selected through the video-mode register (port `0xEC`, bits [TBD]) and
-  the map register, not by a second memory layout.
+  [C]. Banking via the memory-map register port `0x84` [C per TRM/xtrs].
+- ROM: **14K at `0x0000–0x37FF`** (8K + 4K + 2K), bankable out so the full
+  64K is RAM (TRSDOS 6 does exactly this with `OUT (0x84),0x86` at boot) [C].
+  ROM contains a Model III-compatible Level II BASIC plus the Model 4
+  bootstrap; the dump is committed as `roms/model4.rom.b64` like the other
+  ROMs, per the policy below.
+- Video: **80×24** (640×192, 8×8 cells [S]) AND 64×16 Model III mode; 2K
+  video RAM, with one 1K page at `0x3C00` in maps 0/1 and all 2K at
+  `0xF800` in map 2 [C]. 64/80-column selection is `0x84` bit 2, inverse
+  video is `0x84` bit 3, and the CPU-visible page is `0x84` bit 7;
+  `0xEC` carries FAST/DISWAIT/ALTSET/MODSEL instead [C]. See
+  `docs/trs80-model-4/port-tables.md`.
 - Keyboard: memory-mapped **same `0x3800–0x3BFF` matrix as the Model III**,
   extended (extra keys incl. F1/F2 function keys and a bigger layout;
   full deltas [TBD vs TRM]) [C/S].
-- FDC: **WD1770/1773** (NOT the 1793) — allows a larger gap between index
-  hole and first sector; later TRSDOS/LDOS releases patched for it [C].
-  Port assignment `0xC0–0xC4` [S]; the existing JV1/JV3/DMK image layer
-  is reused unchanged.
-- Interrupts: the Model III's `0xE0`/`0xE4` scheme carries over, extended
-  with the map-register interrupt control [S]; bit-level table [TBD].
+- FDC: **FD1793 on original PAL boards, WD1773 on gate-array/4D boards**
+  (software-compatible command set; step/settle and Ready/precomp differ)
+  [C/S]. Port assignment is `0xF0–0xF3` plus drive select at `0xF4`, exactly
+  as on the Model III [C]; `0xC0–0xC7` belongs to the optional hard-disk
+  controller. The existing JV1/JV3/DMK image layer is reused unchanged.
+- Interrupts: the Model III's `0xE0`/`0xE4` scheme carries over unchanged;
+  bit-level status/mask tables are in
+  `docs/trs80-model-4/port-tables.md` [C]. There is no separate map-register
+  interrupt control.
 - OS: **TRSDOS 6 / LS-DOS 6.3** (switches to 80×24, ROM out, all-RAM at
   boot) and **CP/M 3.0 (CP/M Plus)** — Digital Research produced it for
   the Model 4; Montezuma CP/M 2.2 also exists [C]. Model III software
@@ -64,15 +69,15 @@ emulation cross-checks.
 
 | Range | Contents |
 |---|---|
-| `0x0000–0x3FFF` | 16K ROM (bankable out via the map register) [C] |
-| `0x4000–0x37FF`-style RAM fill | RAM: full 64K addressable with ROM/VRAM mapped out [C] |
+| `0x0000–0x37FF` | 14K ROM in map 0 (bankable out via the map register) [C] |
+| `0x0000–0xFFFF` | RAM: full 64K addressable in maps 1–3, or in map 0 after `SEL1 SEL0 != 00` [C] |
 | `0x3800–0x3BFF` | Keyboard matrix (Model III-compatible) [C] |
 | `0x3C00–0x3FFF` | Video RAM page 0 (1K); page 1 selected via the map register [C] |
 
-Bit-level ROM/VRAM-out, page-select and bank-select assignments of port
-`0x84`, and the video-mode bits of `0xEC`, are **[TBD]** pending extraction
-into `docs/trs80-model-4/port-tables.md` against the TRM (the same
-workflow that closed the Model III Stage-1 TBDs).
+Bit-level map, page-select and bank-select assignments of port `0x84` are
+extracted into `docs/trs80-model-4/port-tables.md` against the TRM and
+cross-checked against xtrs [C]. The remaining map-2 video-page ambiguity
+between the manual and trs80gp is marked `[TBD]` there for M4-2.
 
 ## 4. Component design
 
@@ -88,15 +93,18 @@ workflow that closed the Model III Stage-1 TBDs).
 
 ## 5. Implementation stages
 
-1. **M4-0 — curation**: Model 4/4P TRM port-table extraction, Model 4
-   ROM dump sourced from preservation archives and committed base64, and
-   TRSDOS 6 / LS-DOS 6.3 / CP/M 3 system-disk images sourced from
-   preservation archives, checksum-verified and committed to the repo.
+1. **M4-0 — curation (artifacts present)**: Model 4/4P TRM port-table
+   extraction is in `port-tables.md`; the 14K Model 4 ROM is
+   `roms/model4.rom.b64`; preserved boot disks are
+   `disks/trsdos-6.02.01-ar-set1.dmk`,
+   `disks/lsdos-6.03.01-1h-set1.dmk` and
+   `disks/cpm-plus-3.0-model4-1.dmk`. Synthetic equivalents remain the
+   preferred redistributable alternative and a standing goal.
 2. **M4-1 — Model III-compat boot**: map register + ROM banking; real
    Model 4 ROM boots to BASIC `READY` in 64×16 mode; the **entire
    existing Model III test suite (Stages 1–5) must pass on the Model 4
    in III mode** — that is the acceptance gate.
-3. **M4-2 — 4 MHz + 80×24 + banking**: video-mode register, second VRAM
+3. **M4-2 — 4 MHz + 80×24 + banking**: `0x84` bit 2 video mode, second VRAM
    page, 80-column render, 128K bank tests (LDOS 6 `MEMORY`-style probe).
 4. **M4-3 — WD1770 floppy**: synthetic-disk boot through the real ROM
    (MINIDOS method), then TRSDOS 6 / LS-DOS 6.3 boot from the preserved system-disk image.
@@ -106,7 +114,8 @@ workflow that closed the Model III Stage-1 TBDs).
 
 - Real Model 4 ROM boots to READY and passes the existing Model III
   BASIC regression suite unmodified.
-- 80×24 text mode via the video-mode register renders correctly.
+- 80×24 text mode via `0x84` bit 2 renders correctly.
 - TRSDOS 6 / LS-DOS 6.3 boots from the preserved system-disk image
-  (ROM mapped out, 80×24 active).- CP/M 3.0 boots to `A>` and runs a simple .COM (e.g. the ZEXDOC
+  (ROM mapped out, 80×24 active).
+- CP/M 3.0 boots to `A>` and runs a simple .COM (e.g. the ZEXDOC
   harness, reusing this repo's CP/M ZEX runner).

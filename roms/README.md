@@ -76,3 +76,25 @@ Level I notes: video stores letters as plain ASCII 0x40-0x5F (Level II
 stores them at 0x01-0x1A with bit 6 cleared); the emulator's two-half
 character-ROM decode handles both identically. Level I error messages are
 "WHAT?"/"SORRY", not "?SN ERROR".
+
+## model4.rom
+
+The standard Tandy TRS-80 Model 4 **ROM v1** image, 14,336 bytes
+(8K + 4K + 2K), loaded at `0x0000`. Stored as `model4.rom.b64`.
+
+| Hash | Value |
+|---|---|
+| md5 | `0e4c4b1638a23fd26796816cf2f83961` |
+| sha256 | `89ab093f1b4234b8265122ecd4f45d7cda5c1a0b26ec929bce32c1756e826133` |
+| crc32 | `1a92d54d` |
+
+Per-chip sums, excluding the two printer-status alias bytes at
+`0x37E8`/`0x37E9`, match Tandy's official v1 combination: `9639` / `407C` /
+`1591`. The raw 2K sum including those `0xFF` aliases is `178F`.
+
+Provenance: `apuder/TRS-80` public archive `var/rom/model4.rom`; the CRC32
+matches the Model 4 ROM independently identified by `lkesteloot/trs80`
+`MODEL4.md`. Committed purely for the purposes of development and presumed
+to be abandonware unless informed otherwise (see the ROM and disk-image
+policy in the main README). A future synthetic Model 4 bootstrap remains a
+standing goal for portable redistribution.
