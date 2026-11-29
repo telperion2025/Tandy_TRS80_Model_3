@@ -110,6 +110,12 @@ class FrontendController:
             self._wait_for("MEM SIZE?")
             self.tap("ENTER")
         self._wait_for("READY")
+        if self.model in (3, 4):
+            # ROM timing now includes real video wait states: READY is painted
+            # a frame before the following '>' command prompt.  One extra
+            # frame lands the controller on the same visible state the
+            # original no-wait scheduler exposed immediately.  [C]
+            self.machine.run_frames(1)
 
     def _wait_for_any(self, texts, limit: int = 800) -> None:
         for _ in range(limit):

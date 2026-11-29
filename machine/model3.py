@@ -9,10 +9,11 @@ the machine is sold in both 60 Hz (row counter 22) and 50 Hz (row counter
 
 The scheduler is deliberately simple: run the CPU in T-state chunks,
 raise the RTC interrupt every 81100 T-states (25 Hz), and let the harness
-press keys between chunks.  Video wait states (DISWAIT=0) are modelled
-as a flat +6 T penalty per video-RAM access -- the real logic holds the
-CPU in WAIT for up to ~6 T unless BLANK*; exact M-cycle-blank alignment
-is deferred to the golden-log pass in Stage 2.  [S]
+press keys between chunks.  Video waits are cycle-level: the Z80 core
+reports each memory M-cycle's WAIT-sample T-state and the bus holds VRAM
+accesses until the fitted BLANK* boundary (h-retrace or undisplayed rows).
+Port 0xEC bit 5 enables the generator; clearing it disables waits.  This is
+fitted to trs80gp 2.5.8 bus traces, not a gate-level CRT model.  [C]
 
 Usage:
     m = Model3(rom_bytes)                 # diskless by default
@@ -36,7 +37,7 @@ FRAME_HZ = 50
 T_PER_FRAME = CPU_HZ // FRAME_HZ        # 40550
 RTC_HZ = 25                 # VDRV/2 on a 50 Hz machine
 T_PER_RTC = CPU_HZ // RTC_HZ            # 81100
-VIDEO_WAIT_TS = 6           # flat penalty per VRAM access (see above)
+VIDEO_WAIT_TS = None        # kept for callers; waits are raster-driven now
 
 
 class Model3:
@@ -55,7 +56,7 @@ class Model3:
         self.cpu.sp = 0x43FF          # ROM sets its own; benign default
         self._t = 0                  # T-states since power-on
         self._next_rtc = T_PER_RTC
-        self._vram_waits = 0         # charged but not applied (see note)
+        self._vram_waits = 0         # cumulative video-wait diagnostics
 
     # ------------------------------------------------------- Stage 4 wiring
     def attach_fdc(self):
@@ -91,7 +92,9 @@ class Model3:
         # stamped below with the end-of-instruction T (same scheme as
         # the Model I; see model1/cassette.py).
         self.bus.t = self._t
+        self.bus.last_wait_states = 0
         ts = self.cpu.step()
+        self._vram_waits += self.bus.last_wait_states
         self._t += ts
         self.bus.cassette.stamp(self._t)
         self.bus.tick(ts)

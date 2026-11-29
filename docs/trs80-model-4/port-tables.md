@@ -113,7 +113,7 @@ for these images. **[C by preserved-image boot]**
 |---|---|---|
 | 7 | — | Undefined |
 | 6 | `FAST` | 0 = 2.02752 MHz, 1 = 4.05504 MHz; mirrored at port `0xFF` bit 6. RTC rate is 30 Hz slow, 60 Hz fast. **[C]** |
-| 5 | `DISWAIT` | 1 disables CPU wait states while accessing active video RAM; mirrored at `0xFF` bit 5. This is the same sense as the Model III latch. **[C]** |
+| 5 | `DISWAIT` | 0 = no CPU wait states, 1 = waits enabled while accessing active video RAM; mirrored at `0xFF` bit 5. Same raw-latch sense as the Model III bit, despite the name. **[C]** |
 | 4 | `ENEXTIO` | 1 enables the external I/O bus; mirrored at `0xFF` bit 4 |
 | 3 | `ENALTSET` | 1 enables the alternate character set; mirrored at `0xFF` bit 3 |
 | 2 | `MODSEL` | 1 = 32/40-column double width, 0 = 64/80 columns; mirrored at `0xFF` bit 2 |
@@ -130,7 +130,8 @@ Conflicts resolved:
 - Hardware 82 (4P) calls bit 5 reserved and the port bit map leaves it blank,
   but Hardware 16 and the `0xFF` read-back both define `DISWAIT`. Use bit 5
   = `DISWAIT` for the desktop Model 4; for the 4P it may be hard-wired.
-  **[C/S]**
+  The TRM bit definition and trs80gp traces make 1 the wait-enabled state,
+  so the emulator keeps the raw name but treats it as an enable. **[C/S]**
 
 Any read of `0xEC–0xEF` clears the RTC interrupt latch. Reads return `0xFF`
 in xtrs; software recovers the latch through port `0xFF` bits 5–1 plus bit 6

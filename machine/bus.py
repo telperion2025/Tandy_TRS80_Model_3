@@ -22,6 +22,16 @@ confidence per house convention.
 from z80 import Bus
 from machine.fdc import WD1793
 
+# Model III raster, in CPU T-states (TRM section on video timing).  HDRV is
+# 15.840 kHz against a 2.0275 MHz CPU, so one scan line is 128 T; 64 of the
+# 80 character slots are displayed and the last 16 are horizontal blanking.
+# Fourteen character-generator lines are blanked per frame on a 50 Hz unit
+# (row counter modulo 26, rows 0-15 displayed).  [C]
+VIDEO_T_PER_LINE = 128
+VIDEO_HBLANK_START = 104
+VIDEO_ACTIVE_LINES = 16 * 12
+VIDEO_ROWS_50HZ = 26
+
 
 class Model3Bus(Bus):
     """The Model III address space, separate from the CPU core."""
@@ -51,7 +61,10 @@ class Model3Bus(Bus):
         self.front_panel_reset = False
 
         # --- machine-mode latch (port 0xEC write, mirrored in 0xFF reads) --
-        self.diswait = False         # 1 = video wait states disabled
+        # The TRM calls bit 5 DISWAIT but defines 0 = no video waits and
+        # 1 = waits enabled; trs80gp's Model III bus trace agrees.  Keep the
+        # field name as the raw latch bit for save-state compatibility.
+        self.diswait = False         # raw port 0xEC bit 5; 1 enables waits
         self.enextio = False
         self.enaltset = False         # alternate character set
         self.modsel = False           # 1 = 32-char mode
@@ -75,6 +88,18 @@ class Model3Bus(Bus):
         self.cas_out = 0
         self.t = 0                      # T-state clock, stamped by Model3.step
 
+        # --- raster wait-state state ---------------------------------------
+        # The scheduler stamps `t` at instruction start; the Z80 core passes
+        # each WAIT-sample T-state back here so video-RAM accesses can be
+        # delayed until BLANK* is asserted.  Counts are cumulative for debug
+        # and save-state diagnostics; `last_wait_states` is per instruction.
+        self.video_t_per_line = VIDEO_T_PER_LINE
+        self.video_hblank_start = VIDEO_HBLANK_START
+        self.video_rows = VIDEO_ROWS_50HZ
+        self.video_frame_tstates = 40550
+        self._vram_waits = 0
+        self.last_wait_states = 0
+
         # --- FDC (WD1793) ----------------------------------------------------
         # Diskless is the default.  Creating the bus with fdc=True (or
         # explicitly mounting a disk) installs the controller; with no FDC
@@ -85,6 +110,43 @@ class Model3Bus(Bus):
         # Set by Model3.tick_rtc(); read as status bit 2 of port 0xE0,
         # cleared by any read of port 0xEC.
         self.rtc_pending = False
+
+    # ------------------------------------------------------- video wait logic
+    @property
+    def video_wait_enabled(self) -> bool:
+        """Raw port 0xEC bit 5, per the TRM and trs80gp: 1 enables waits."""
+        return self.diswait
+
+    def _is_video_address(self, addr: int) -> bool:
+        return 0x3C00 <= addr < 0x4000
+
+    def video_wait_states(self, addr: int, is_write: bool, sample_t: int) -> int:
+        """WAIT states for a video-RAM M-cycle sampled at ``sample_t``.
+
+        The fitted BLANK* boundary is horizontal retrace (the last 16 of 80
+        character slots, i.e. T 104..127 of each 128-T line) plus the
+        undisplayed rows above row 15.  A CPU access outside that window is
+        held in WAIT until the next horizontal-retrace boundary.  The TRM also
+        describes character-generator blank lines, but trs80gp 2.5.8 bus
+        traces keep waiting through those lines, so they are not gated here.
+        The plain Z80 bus overrides this with a no-op, keeping Model I and ZEX
+        timings intact.  [C per TRM + trs80gp trace fit]
+        """
+        if not self.video_wait_enabled or not self._is_video_address(addr):
+            return 0
+        tpl = self.video_t_per_line
+        phase = sample_t % tpl
+        if phase >= self.video_hblank_start:
+            return 0                    # horizontal retrace
+        line_in_frame = (sample_t // tpl) % (self.video_rows * 12)
+        if line_in_frame >= VIDEO_ACTIVE_LINES:
+            return 0                    # vertical retrace / undisplayed rows
+        waits = self.video_hblank_start - phase
+        self._vram_waits += waits
+        # Several M-cycles in one instruction can each be delayed; the
+        # machine adds `last_wait_states` to its T-state total after step().
+        self.last_wait_states += waits
+        return waits
 
     # ------------------------------------------------------------------ read
     def read(self, addr: int) -> int:
@@ -228,7 +290,7 @@ class Model3Bus(Bus):
             # MOD OUT latch (TRM p. 20).  Bit 1 is the cassette motor
             # (xtrs: "cassette motor is on D1"); edge handling lives in
             # the Cassette3 object.  [C]
-            self.diswait = bool(value & 0x20)
+            self.diswait = bool(value & 0x20)   # 1 = video waits enabled [C]
             self.enextio = bool(value & 0x10)
             self.enaltset = bool(value & 0x08)
             self.modsel = bool(value & 0x04)

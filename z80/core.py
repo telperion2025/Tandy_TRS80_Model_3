@@ -76,12 +76,23 @@ class Bus:
     """
 
     ram: bytearray = field(default_factory=lambda: bytearray(0x10000))
+    t: int = 0                 # instruction-start T, set by real machines
 
     def read(self, addr: int) -> int:
         return self.ram[addr & 0xFFFF]
 
     def write(self, addr: int, value: int) -> None:
         self.ram[addr & 0xFFFF] = value & 0xFF
+
+    def video_wait_states(self, addr: int, is_write: bool, sample_t: int) -> int:
+        """Optional per-access wait hook, overridden by the TRS-80 buses.
+
+        The plain bus is used by ZEX and Model I: both have zero video waits,
+        so this default keeps their golden T-state accounting byte-for-byte
+        unchanged.  `sample_t` is the absolute WAIT-sample T-state of the
+        M-cycle, not merely the instruction start.
+        """
+        return 0
 
     def port_in(self, port: int) -> int:
         return 0xFF  # unconnected port lines float high
@@ -127,6 +138,13 @@ class Z80:
         self._disp_used = False   # a (IX+d)/(IY+d) displacement was fetched
         self._last_ts_extra = 0   # extra T-states (branch taken, block repeat)
         self._and_h = False       # AND sets H, OR/XOR clear it
+        # Per-instruction bus-cycle cursor.  `_cycle` is the nominal start T of
+        # the current M-cycle; `_wait_total` accumulates inserted WAIT states.
+        # Together they let a machine bus insert raster-aware waits at the
+        # exact WAIT-sample point of each memory access.
+        self._cycle = 0
+        self._wait_total = 0
+        self._extra_mem_t = 0
         # Interrupt lines: the harness raises these between step() calls.
         self.int_line = False
         self.nmi_line = False
@@ -196,6 +214,12 @@ class Z80:
             return base  # e.g. raw IX/IY already used as address
         d = self._fetch8()
         self._disp_used = True  # step() adds +8 T for this
+        # The displacement read is followed by 5 address-calculation T-states
+        # before the (IX+d) memory cycle.  Hold them as a pre-cycle here so
+        # the WAIT sample sees the real phase, not the displacement's phase.
+        # LD (IX+d),n overlaps three of them with its immediate read (see the
+        # dedicated opcode handler), and DDCB uses a different split.
+        self._extra_mem_t = 5
         addr = (base + (d - 256 if d & 0x80 else d)) & 0xFFFF
         self.wz = addr          # every (IX+d)/(IY+d) access updates WZ
         return addr
@@ -204,7 +228,7 @@ class Z80:
         if idx == 7:
             return self.a
         if idx == 6:
-            return self.bus.read(self.hl_addr(prefix) if hl_addr is None else hl_addr)
+            return self._mem_read(self.hl_addr(prefix) if hl_addr is None else hl_addr)
         if prefix and idx in (4, 5):
             # Undocumented IXH/IXL (IYH/IYL under FD).
             base = self.ix if prefix == 0xDD else self.iy
@@ -217,7 +241,7 @@ class Z80:
             self.a = val
             return
         if idx == 6:
-            self.bus.write(self.hl_addr(prefix) if hl_addr is None else hl_addr, val)
+            self._mem_write(self.hl_addr(prefix) if hl_addr is None else hl_addr, val)
             return
         if prefix and idx in (4, 5):
             base = self.ix if prefix == 0xDD else self.iy
@@ -234,8 +258,42 @@ class Z80:
         setattr(self, regs[idx], val)
 
     # ---- memory / io primitives -----------------------------------------
-    def _fetch8(self) -> int:
-        v = self.bus.read(self.pc)
+    def _wait_for_access(self, addr: int, is_write: bool, duration: int,
+                         pre_cycles: int = 0) -> None:
+        """Ask the bus for WAIT states at this M-cycle's WAIT-sample point.
+
+        Z80 samples WAIT at T2 of a memory cycle, i.e. one T after the cycle
+        starts.  `_cycle` counts nominal T-states already spent by the
+        instruction, `pre_cycles` are internal cycles that finish before this
+        M-cycle, and `_wait_total` shifts later cycles past earlier waits.
+        """
+        sample_t = getattr(self.bus, 't', 0) + self._cycle + pre_cycles + \
+            1 + self._wait_total
+        waits = self.bus.video_wait_states(addr & 0xFFFF, is_write, sample_t)
+        self._wait_total += waits
+        self._cycle += pre_cycles + duration
+
+    def _mem_read(self, addr: int) -> int:
+        addr &= 0xFFFF
+        pre = self._extra_mem_t
+        self._extra_mem_t = 0
+        self._wait_for_access(addr, False, 3, pre)
+        return self.bus.read(addr)
+
+    def _mem_write(self, addr: int, value: int) -> None:
+        addr &= 0xFFFF
+        pre = self._extra_mem_t
+        self._extra_mem_t = 0
+        self._wait_for_access(addr, True, 3, pre)
+        self.bus.write(addr, value)
+
+    def _fetch8(self, m1: bool = False) -> int:
+        addr = self.pc
+        # Opcode bytes are 4-T M1 cycles; immediate/displacement/offset bytes
+        # are 3-T operand-read cycles.  The fetch does its own WAIT hook so
+        # its M1 duration is not mistaken for a plain memory read.
+        self._wait_for_access(addr, False, 4 if m1 else 3)
+        v = self.bus.read(addr)
         self.pc = (self.pc + 1) & 0xFFFF
         return v
 
@@ -245,13 +303,13 @@ class Z80:
 
     def _push(self, v: int) -> None:
         self.sp = (self.sp - 1) & 0xFFFF
-        self.bus.write(self.sp, (v >> 8) & 0xFF)
+        self._mem_write(self.sp, (v >> 8) & 0xFF)
         self.sp = (self.sp - 1) & 0xFFFF
-        self.bus.write(self.sp, v & 0xFF)
+        self._mem_write(self.sp, v & 0xFF)
 
     def _pop(self) -> int:
-        lo = self.bus.read(self.sp); self.sp = (self.sp + 1) & 0xFFFF
-        hi = self.bus.read(self.sp); self.sp = (self.sp + 1) & 0xFFFF
+        lo = self._mem_read(self.sp); self.sp = (self.sp + 1) & 0xFFFF
+        hi = self._mem_read(self.sp); self.sp = (self.sp + 1) & 0xFFFF
         return (hi << 8) | lo
 
     # ---- flag computation --------------------------------------------------
@@ -623,19 +681,19 @@ class Z80:
         # to addr+1 and the high byte to A.
         def _st_bc(c):
             addr = c.get_bc()
-            c.bus.write(addr, c.a)
+            c._mem_write(addr, c.a)
             c.wz = (c.a << 8) | ((addr + 1) & 0xFF)
         def _st_de(c):
             addr = c.get_de()
-            c.bus.write(addr, c.a)
+            c._mem_write(addr, c.a)
             c.wz = (c.a << 8) | ((addr + 1) & 0xFF)
         def _ld_bc(c):
             addr = c.get_bc()
-            c.a = c.bus.read(addr)
+            c.a = c._mem_read(addr)
             c.wz = (addr + 1) & 0xFFFF
         def _ld_de(c):
             addr = c.get_de()
-            c.a = c.bus.read(addr)
+            c.a = c._mem_read(addr)
             c.wz = (addr + 1) & 0xFFFF
         op(0x02, 7, _st_bc); op(0x0A, 7, _ld_bc)
         op(0x12, 7, _st_de); op(0x1A, 7, _ld_de)
@@ -660,22 +718,22 @@ class Z80:
             a = c._fetch16()
             c.wz = (a + 1) & 0xFFFF
             v = c.get_hl() if not c._pfx else (c.ix if c._pfx == 0xDD else c.iy)
-            c.bus.write(a, v & 0xFF)
-            c.bus.write((a + 1) & 0xFFFF, (v >> 8) & 0xFF)
+            c._mem_write(a, v & 0xFF)
+            c._mem_write((a + 1) & 0xFFFF, (v >> 8) & 0xFF)
         op(0x22, 16, _st_nn_hl)
         def _ld_hl_mnn(c):
             a = c._fetch16()
             c.wz = (a + 1) & 0xFFFF
-            v = c.bus.read(a) | (c.bus.read((a + 1) & 0xFFFF) << 8)
+            v = c._mem_read(a) | (c._mem_read((a + 1) & 0xFFFF) << 8)
             c._set_rr(2, v, c._pfx)
         op(0x2A, 16, _ld_hl_mnn)
         def _st_nn_a(c):
             a = c._fetch16()
-            c.bus.write(a, c.a)
+            c._mem_write(a, c.a)
             c.wz = (c.a << 8) | ((a + 1) & 0xFF)
         def _ld_a_mnn(c):
             a = c._fetch16()
-            c.a = c.bus.read(a)
+            c.a = c._mem_read(a)
             c.wz = (a + 1) & 0xFFFF
         op(0x32, 13, _st_nn_a); op(0x3A, 13, _ld_a_mnn)
         # ADD HL,rp — real Z80: H/C from the add, N CLEARED, S/Z/PV preserved.
@@ -759,19 +817,31 @@ class Z80:
                     # before the immediate byte; get_r8/set_r8 would each call
                     # hl_addr() and fetch it twice.
                     addr = c.hl_addr(c._pfx)
-                    c.bus.write(addr, c._fetch8())
+                    n = c._fetch8()
+                    # The immediate read overlaps three of the five indexed
+                    # address-calculation T-states; only two remain before the
+                    # (IX+d) write's WAIT sample.  step() applies the same -3
+                    # correction to its flat T-state total.  Plain (HL),n has
+                    # no indexed address calculation and keeps the normal 3 T.
+                    if c._pfx:
+                        c._extra_mem_t = 2
+                    c._mem_write(addr, n)
                 else:
                     c.set_r8(r, c._fetch8(), c._pfx)
             def _inc_r(c, r=r):
                 if r == 6:
                     addr = c.hl_addr(c._pfx)
-                    c.bus.write(addr, c._inc8(c.bus.read(addr)))
+                    v = c._inc8(c._mem_read(addr))
+                    c._extra_mem_t = 1
+                    c._mem_write(addr, v)
                 else:
                     c.set_r8(r, c._inc8(c.get_r8(r, c._pfx)), c._pfx)
             def _dec_r(c, r=r):
                 if r == 6:
                     addr = c.hl_addr(c._pfx)
-                    c.bus.write(addr, c._dec8(c.bus.read(addr)))
+                    v = c._dec8(c._mem_read(addr))
+                    c._extra_mem_t = 1
+                    c._mem_write(addr, v)
                 else:
                     c.set_r8(r, c._dec8(c.get_r8(r, c._pfx)), c._pfx)
             op(0x06 + r * 8, 10 if r == 6 else 7, _ld_rn)   # LD (HL),n = 10
@@ -825,9 +895,9 @@ class Z80:
                 if dst == 6 or src == 6:
                     addr = c.hl_addr(c._pfx)
                     if src == 6:
-                        c.set_r8(dst, c.bus.read(addr), 0)
+                        c.set_r8(dst, c._mem_read(addr), 0)
                     else:
-                        c.bus.write(addr, c.get_r8(src, 0))
+                        c._mem_write(addr, c.get_r8(src, 0))
                 else:
                     c.set_r8(dst, c.get_r8(src, c._pfx), c._pfx)
             op(code, 7 if dst == 6 or src == 6 else 4, _ld)
@@ -906,10 +976,10 @@ class Z80:
         op(0xE9, 4, _jp_hl)
         def _ex_sp_hl(c):
             sp = c.sp
-            v = c.bus.read(sp) | (c.bus.read((sp + 1) & 0xFFFF) << 8)
+            v = c._mem_read(sp) | (c._mem_read((sp + 1) & 0xFFFF) << 8)
             cur = c.get_hl() if not c._pfx else (c.ix if c._pfx == 0xDD else c.iy)
-            c.bus.write(sp, cur & 0xFF)
-            c.bus.write((sp + 1) & 0xFFFF, cur >> 8)
+            c._mem_write(sp, cur & 0xFF)
+            c._mem_write((sp + 1) & 0xFFFF, cur >> 8)
             c._set_rr(2, v, c._pfx)
             c.wz = v                          # WZ = the value loaded into HL/IX/IY
         op(0xE3, 19, _ex_sp_hl)
@@ -971,7 +1041,7 @@ class Z80:
             def _cb(c, grp=grp, y=y, z=z):
                 if z == 6:  # (HL) variant: read-modify-write
                     addr = c.hl_addr(c._pfx)
-                    v = c.bus.read(addr)
+                    v = c._mem_read(addr)
                 else:
                     v = c.get_r8(z, c._pfx)
                 if grp == 0:
@@ -999,7 +1069,10 @@ class Z80:
                     out = v | (1 << y)
                 if out is not None:
                     if z == 6:
-                        c.bus.write(addr, out)
+                        # One internal T between the read and write halves of
+                        # a read-modify-write CB cycle (15 T on (HL)).
+                        c._extra_mem_t = 1
+                        c._mem_write(addr, out)
                     else:
                         c.set_r8(z, out, c._pfx)
             cb[code] = (_cb, 15 if z == 6 else 8)
@@ -1027,12 +1100,12 @@ class Z80:
                 a = c._fetch16()
                 c.wz = (a + 1) & 0xFFFF
                 v = c._get_rr(rr, 0)
-                c.bus.write(a, v & 0xFF)
-                c.bus.write((a + 1) & 0xFFFF, v >> 8)
+                c._mem_write(a, v & 0xFF)
+                c._mem_write((a + 1) & 0xFFFF, v >> 8)
             def _ld_rr_mnn(c, rr=rr):
                 a = c._fetch16()
                 c.wz = (a + 1) & 0xFFFF
-                c._set_rr(rr, c.bus.read(a) | (c.bus.read((a + 1) & 0xFFFF) << 8), 0)
+                c._set_rr(rr, c._mem_read(a) | (c._mem_read((a + 1) & 0xFFFF) << 8), 0)
             ed[0x43 + rr * 0x10] = (_ld_mnn_rr, 20)
             ed[0x4B + rr * 0x10] = (_ld_rr_mnn, 20)
         # NEG = 0 - A; flags as SUB 0,A
@@ -1086,8 +1159,8 @@ class Z80:
         # ---------------- block transfer & compare -------------------------
         def _ldi_like(c, inc, repeat):
             # LDI/LDD (+IR variants): (DE) := (HL); BC--
-            v = c.bus.read(c.get_hl())
-            c.bus.write(c.get_de(), v)
+            v = c._mem_read(c.get_hl())
+            c._mem_write(c.get_de(), v)
             c.set_de((c.get_de() + (1 if inc else -1)) & 0xFFFF)
             c.set_hl((c.get_hl() + (1 if inc else -1)) & 0xFFFF)
             c.set_bc((c.get_bc() - 1) & 0xFFFF)
@@ -1105,7 +1178,7 @@ class Z80:
                 c.wz = (c.pc + 1) & 0xFFFF
                 c._last_ts_extra = 5
         def _cpi_like(c, inc, repeat):
-            v = c.bus.read(c.get_hl())
+            v = c._mem_read(c.get_hl())
             _, f = c._flags_sub(c.a, v, 0)
             # CPI/CPD keep C and use BC-1 for PV; the SUB carry/overflow are
             # discarded.  Undocumented X/Y come from n = A - (HL) - H with
@@ -1131,7 +1204,7 @@ class Z80:
         def _ini_like(c, inc, repeat):
             c.b = (c.b - 1) & 0xFF
             v = c.bus.port_in(c.get_bc())
-            c.bus.write(c.get_hl(), v)
+            c._mem_write(c.get_hl(), v)
             # Undocumented flags of INI: N := bit 7 of input; S/Z/PV reflect
             # the decremented B in a peculiar (K-style) way. Standard EXX
             # docs only promise N=1, C preserved. We set N and leave it.
@@ -1153,7 +1226,7 @@ class Z80:
                 c.pc = (c.pc - 2) & 0xFFFF
                 c._last_ts_extra = 5
         def _outi_like(c, inc, repeat):
-            v = c.bus.read(c.get_hl())
+            v = c._mem_read(c.get_hl())
             c.b = (c.b - 1) & 0xFF
             c.bus.port_out(c.get_bc(), v)
             # trs80gp leaves WZ untouched by all I/O, including INI/OUTI.
@@ -1193,13 +1266,13 @@ class Z80:
         def _rld_rrd(c, left):
             addr = c.get_hl()
             c.wz = (addr + 1) & 0xFFFF
-            v = c.bus.read(addr)
+            v = c._mem_read(addr)
             alo = c.a & 0x0F
             if left:  # RLD: A.lo <- (HL).hi, (HL) <- old (HL).lo : A.lo
-                c.bus.write(addr, ((v & 0x0F) << 4) | alo)
+                c._mem_write(addr, ((v & 0x0F) << 4) | alo)
                 na = (c.a & 0xF0) | (v >> 4)
             else:      # RRD: A.lo <- (HL).lo, (HL) <- A.lo : old (HL).hi
-                c.bus.write(addr, (alo << 4) | (v >> 4))
+                c._mem_write(addr, (alo << 4) | (v >> 4))
                 na = (c.a & 0xF0) | (v & 0x0F)
             f = c.f & F_C
             f |= c._szxy(na)
@@ -1259,6 +1332,9 @@ class Z80:
         Z80 samples them (with the EI-delay rule handled below).
         """
         # ---- interrupt acceptance -------------------------------------
+        self._cycle = 0
+        self._wait_total = 0
+        self._extra_mem_t = 0
         accept_ts = 0
         if getattr(self, "nmi_line", False):
             # NMI: unconditional; saves iff1 into iff2 and clears iff1.
@@ -1266,17 +1342,25 @@ class Z80:
             self.halted = False
             self.iff2 = self.iff1
             self.iff1 = False
+            # Hardware: 4-T (ignored) opcode fetch, one internal T, then the
+            # two stack writes at T6-8 and T9-11.  The legacy 17-T total is
+            # retained for Model III golden timings; only the WAIT-sample
+            # cursor is aligned here so a stack in VRAM ages correctly.
+            self._cycle = 5
             self._push(self.pc)
             self.pc = 0x0066             # fixed NMI vector
             self.wz = self.pc            # interrupt calls set WZ to the vector
             accept_ts = 17
             self._bump_r(2)
-            return accept_ts
+            return accept_ts + self._wait_total
         # INT is accepted iff iff1 is set.  A halted CPU wakes and resumes
         # at the instruction after HALT; the harness owns the line's level.
         if self.int_line and self.iff1:
             self.halted = False
             self.iff1 = self.iff2 = False
+            # IM1/IM2 start with a 7-T acknowledge, so the first stack write
+            # samples WAIT at relative T9 (cursor T7 under our convention).
+            self._cycle = 7
             self._push(self.pc)
             if self.im == 2:
                 data = self.bus.port_in(0xFFFF) & 0xFF   # vector on data bus
@@ -1289,7 +1373,7 @@ class Z80:
                 self.wz = self.pc
                 accept_ts = 13
             self._bump_r(2)
-            return accept_ts
+            return accept_ts + self._wait_total
 
         # ---- HALT: burn 4 T per NOP-equivalent -------------------------
         if self.halted:
@@ -1303,7 +1387,7 @@ class Z80:
         self._pfx = 0
         table = self._t_base
         ts_extra_prefix = 0
-        opcode = self._fetch8()
+        opcode = self._fetch8(m1=True)
         self._bump_r()   # one increment per opcode-byte (M1) fetch
         # Prefix handling: DD/FD/CB chain; DD/FD immediately before CB makes
         # an indexed CB.  Multiple DD/FD: the LAST one wins (real chips).
@@ -1321,35 +1405,35 @@ class Z80:
                     # DD CB d op / FD CB d op: indexed bit/rot block.
                     t = self._exec_ddcb(ts_extra_prefix)
                     self._ei_commit()
-                    return t
+                    return t + self._wait_total
                 table = self._t_cb
-                opcode = self._fetch8()      # the CB sub-opcode (second M1)
+                opcode = self._fetch8(m1=True)  # the CB sub-opcode (second M1)
                 self._bump_r()
                 break
             else:  # ED: cancels any DD/FD pending on real silicon
                 self._pfx = 0
                 ts_extra_prefix = 0
                 table = self._t_ed
-                opcode = self._fetch8()      # the ED sub-opcode (second M1)
+                opcode = self._fetch8(m1=True)  # the ED sub-opcode (second M1)
                 self._bump_r()
                 break
-            opcode = self._fetch8()          # next prefix/opcode (second M1)
+            opcode = self._fetch8(m1=True)   # next prefix/opcode (second M1)
             self._bump_r()
 
         fn, ts = table[opcode]
-        if self._disp_used and opcode == 0x36:
-            # LD (IX+d),n: officially 19 T; our base(10) + prefix(4) + disp(8)
-            # double-counts 3 T.  Real quirk of the immediate-indexed form.
-            ts -= 3
         # Some handlers flag extra T-states (conditional jumps taken, block
         # repeats).  Prefixes add 4 T; (IX+d) adds a further 8 T.
         self._index_time = 4 + (8 if self._disp_used else 0)
         fn(self)
+        if self._disp_used and opcode == 0x36:
+            # LD (IX+d),n: officially 19 T.  The displacement is consumed by
+            # the handler, so this correction has to run after `fn()`.
+            ts -= 3
         total = ts + ts_extra_prefix + self._last_ts_extra + \
             (8 if self._disp_used else 0)
         self._pfx = 0
         self._ei_commit()
-        return total
+        return total + self._wait_total
 
     def _ei_commit(self):
         """EI-delay bookkeeping, run at the END of each executed step.
@@ -1372,21 +1456,23 @@ class Z80:
     def _exec_ddcb(self, ts_extra_prefix: int) -> int:
         """DDCB/FDCB: displacement first, then the CB opcode byte.
 
-        Layout of the real instruction:  DD CB d op.  The (IX+d) byte is
-        read, the CB operation applies, and the result is written back to
-        (IX+d) *and* to register z of the CB opcode -- except for BIT, where
-        nothing is written and z=6 is the plain (IX+d) form.  This includes
-        the interesting undocumented case z!=6 (copies into B,C,D,E,IXH,
-        IXL).  All forms are 23 T.
+        Layout of the real instruction:  DD CB d op.  The CB opcode is a
+        3-T non-M1 read, followed by two address-calculation T-states; the
+        operand read samples WAIT at relative T18.  ROT/SET/RES add one
+        internal T and write back at T21-23; BIT has the same trailing
+        internal T but no write, for 20 T total.  The result is also copied
+        into register z for the undocumented z!=6 forms (z=4/5 are the index
+        halves under the active prefix).
         """
         d = self._fetch8()
         disp = d - 256 if d & 0x80 else d
-        opcode = self._fetch8()
+        opcode = self._fetch8()      # pseudo M-cycle, 3 T, no R increment
         grp, y, z = opcode >> 6, (opcode >> 3) & 7, opcode & 7
         base = self.ix if self._pfx == 0xDD else self.iy
         addr = (base + disp) & 0xFFFF
         self.wz = addr              # any (INDEX+d) instruction sets WZ = INDEX+d
-        v = self.bus.read(addr)
+        self._extra_mem_t = 2       # T15-16 before the operand read
+        v = self._mem_read(addr)
         # R was already bumped for the DD/FD prefix and the CB opcode fetch;
         # displacement and operand bytes are not M1 cycles.
         ROT = (self._rlc, self._rrc, self._rl, self._rr,
@@ -1407,13 +1493,16 @@ class Z80:
         else:
             r = v | (1 << y)
         if r is not None:
-            self.bus.write(addr, r)
+            self._extra_mem_t = 1   # T20 before the write-back
+            self._mem_write(addr, r)
             if z != 6:
                 # Undocumented: result also copied into reg z (z=4/5 = the
                 # index halves under the current prefix, which is what the
                 # real Z80 does here -- not plain H/L!).
                 self.set_r8(z, r, self._pfx, hl_addr=None)
-        return 23
+        else:
+            self._cycle += 1        # BIT's trailing internal T (20 T total)
+        return 20 if grp == 1 else 23
 
     # Convenience for harnesses: run n instructions.
     def run(self, n: int) -> int:

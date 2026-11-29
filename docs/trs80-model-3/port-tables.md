@@ -58,7 +58,7 @@ Note: there is **no port 0xFE** on the Model III. Keyboard reads use memory addr
 
 ### MOD OUT (0xEC write)
 
-- Bit 5 DISWAIT (1 disables video waits), bit 4 ENEXTIO (external I/O bus), bit 3 ENALTSET (alternate character set), bit 2 MODSEL (1 = 32-char mode, 0 = 64-char), bit 1 CASMOTORON (cassette motor relay).
+- Bit 5 DISWAIT (raw latch name; 0 = no video waits, 1 = waits enabled), bit 4 ENEXTIO (external I/O bus), bit 3 ENALTSET (alternate character set), bit 2 MODSEL (1 = 32-char mode, 0 = 64-char), bit 1 CASMOTORON (cassette motor relay). The name suggests "disable", but the TRM bit definition and trs80gp's Model III bus trace both make 1 the enabled state. [C]
 
 ### DRVSEL (0xF4 write)
 
@@ -77,7 +77,7 @@ NMI on the expansion/disk path only: programmed via port `0xE4` — bit 7 FDC in
 - Master oscillator 10.1376 MHz; CHAIN 633.6 kHz; LATCH = SHIFT/8; 8 scan lines dot-active per character, **12 scan lines per character block**.
 - HDRV 15.840 kHz, 80 characters per line (64 displayed, 16 blanked). Line count modulo 12; row counter modulo 22 (60 Hz) or 26 (50 Hz), jumper-selectable.
 - Graphics: bit 7 set and bit 6 clear = graphics cell (2×3 blocks). ENALTSET gates the alternate (lowercase-ish) 128-character set vs standard 64.
-- **Wait logic**: CPU is forced to WAIT on video-RAM access unless BLANK* (horizontal retrace, vertical retrace, or the last 4 scan lines of each character block). Software can disable via DISWAIT (port 0xEC bit 5). This is the Model III's fix for Model I "hashing" and MUST be emulated for timing-sensitive software.
+- **Wait logic**: CPU is forced to WAIT on video-RAM access unless BLANK* (horizontal retrace, vertical retrace, or the last 4 scan lines of each character block). The raw port `0xEC` bit 5 latches the wait generator's enable (0 = disabled, 1 = enabled) despite the DISWAIT name. The emulator fits the horizontal/vertical retrace gates to trs80gp 2.5.8 bus traces; character-generator blank lines are not separately gated. This is the Model III's fix for Model I "hashing" and MUST be emulated for timing-sensitive software. [C]
 - 32-char mode is MODSEL (port 0xEC bit 2) — character-width doubling, not a second video layout.
 
 ## Cassette (pp. 17–18)

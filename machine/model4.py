@@ -76,6 +76,7 @@ class Model4Bus(Model3Bus):
         self.crtc_regs = {}
         self.sounder = False
         self.fast = False
+        self._sync_video_timing()
 
     # ------------------------------------------------------------ OPREG bits
     @property
@@ -96,6 +97,22 @@ class Model4Bus(Model3Bus):
 
     def _sync_video_page(self) -> None:
         self.vram = self.vram_pages[self.video_page]
+
+    def _sync_video_timing(self) -> None:
+        """FAST doubles the CPU clock, so raster phases double in T-states."""
+        scale = 2 if self.fast else 1
+        self.video_t_per_line = 128 * scale
+        self.video_hblank_start = 104 * scale
+        self.video_frame_tstates = (T_PER_FRAME_FAST if self.fast
+                                    else T_PER_FRAME_SLOW)
+
+    def _is_video_address(self, addr: int) -> bool:
+        selected = self.map_sel
+        if selected in (0, 1):
+            return 0x3C00 <= addr < 0x4000
+        if selected == 2:
+            return 0xF800 <= addr <= 0xFFFF
+        return False                    # map 3 has no shared video window
 
     def _apply_banking(self, old: int, new: int) -> None:
         """Implement xtrs's 32K page-copy commands (M4-2 groundwork)."""
@@ -212,6 +229,7 @@ class Model4Bus(Model3Bus):
         if port == 0xEC:
             super().port_out(port, value)
             self.fast = bool(value & 0x40)
+            self._sync_video_timing()
             return
         super().port_out(port, value)
 
@@ -264,7 +282,9 @@ class Model4(Model3):
         self.cpu.int_line = bool(irq & 0xFF)
         self.cpu.nmi_line = self.bus.take_nmi()
         self.bus.t = self._t
+        self.bus.last_wait_states = 0
         ts = self.cpu.step()
+        self._vram_waits += self.bus.last_wait_states
         self._t += ts
         self.bus.cassette.stamp(self._t)
         self.bus.tick(ts)

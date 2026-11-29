@@ -167,6 +167,13 @@ def restore(machine, snapshot: dict) -> None:
     if "crtc_regs" in snapshot and hasattr(bus, "crtc_regs"):
         bus.crtc_regs.clear()
         bus.crtc_regs.update(snapshot["crtc_regs"])
+    # FAST and OPREG are restored as plain latches above; recompute the
+    # derived raster/decode state so a FAST snapshot keeps 256-T lines and a
+    # map-2 snapshot keeps the selected VRAM page.  [C]
+    if hasattr(bus, "_sync_video_timing"):
+        bus._sync_video_timing()
+    if hasattr(bus, "_sync_video_page"):
+        bus._sync_video_page()
     for obj_key, saved in (("keyboard", snapshot["keyboard"]),
                            ("cassette", snapshot["cassette"])):
         target = machine.keyboard if obj_key == "keyboard" else bus.cassette
