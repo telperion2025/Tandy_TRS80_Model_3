@@ -76,8 +76,9 @@ emulation cross-checks.
 
 Bit-level map, page-select and bank-select assignments of port `0x84` are
 extracted into `docs/trs80-model-4/port-tables.md` against the TRM and
-cross-checked against xtrs [C]. The remaining map-2 video-page ambiguity
-between the manual and trs80gp is marked `[TBD]` there for M4-2.
+cross-checked against xtrs [C]. The map-2 video-page ambiguity was resolved
+for the preserved TRSDOS/LS-DOS screens using the manual's contiguous
+page-0/page-1 order at `0xF800`.
 
 ## 4. Component design
 
@@ -128,9 +129,11 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
    pair in `machine/model4_synthetic.py` provides a portable Model 4 bootstrap
    and is covered by `tests/test_model4.py synthrom`; only exact WD1773
    step/precomp timing remains open.
-5. **M4-4 — CP/M (IN PROGRESS)**: the curated CP/M 3 image boots to `A>`, runs
-   `DIR` and is covered by `tests/test_model4.py cpm`. Montezuma CP/M 2.2 and
-   running a supplied `.COM` harness are optional follow-ons.
+5. **M4-4 — CP/M (COMPLETE for curated CP/M 3)**: the curated CP/M 3 image
+   boots to `A>`, runs `DIR` and executes the on-disk `DATE.COM` application,
+   returning to the prompt; all three checks are in `tests/test_model4.py cpm`.
+   ZEXDOC/ZEXALL also pass through the repo's CP/M harness at the CPU level.
+   Montezuma CP/M 2.2 remains an optional follow-on, not an M4 gate.
 
 ## 6. Acceptance targets
 
@@ -139,8 +142,9 @@ between the manual and trs80gp is marked `[TBD]` there for M4-2.
 - 80×24 text mode via `0x84` bit 2 renders correctly.
 - TRSDOS 6 / LS-DOS 6.3 boots from the preserved system-disk image
   (ROM mapped out, 80×24 active).
-- CP/M 3.0 boots to `A>` and runs a simple .COM (e.g. the ZEXDOC
-  harness, reusing this repo's CP/M ZEX runner).
+- CP/M 3.0 boots to `A>` and runs a simple .COM (verified with the curated
+  disk's `DATE.COM`; ZEXDOC/ZEXALL also pass through the repo's CP/M ZEX
+  runner at the CPU level).
 - A clean-room ROM/disk pair boots to an 80×24 monitor, accepts `DIR` and
   loads its synthetic boot sector without any preserved Tandy or DOS bytes.
 

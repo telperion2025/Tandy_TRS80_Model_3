@@ -246,6 +246,18 @@ def test_preserved_cpm_boot():
           "COPYDISK COM" in screen and screen.strip().endswith("A>"),
           repr(screen[-160:]))
 
+    # DATE is a real on-disk .COM program, not a CCP builtin.  Running it
+    # proves that the preserved CP/M 3 CCP can load and execute a user
+    # command through the inherited WD1793 and the 80-column map.
+    m.type_line("DATE", settle_frames=2)
+    for _ in range(500):
+        m.run_frames(1)
+    screen = model4_screen_text(m.bus)
+    check("CP/M runs an on-disk .COM application",
+          "a>date" in screen.lower() and "01/02/80" in screen
+          and "12:00:" in screen and screen.strip().endswith("A>"),
+          repr(screen[-160:]))
+
 
 def test_synthetic_rom_and_disk():
     print("clean-room Model 4 ROM and disk:")

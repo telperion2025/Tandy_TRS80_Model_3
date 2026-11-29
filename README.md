@@ -49,9 +49,10 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   and reach `TRSDOS Ready` / `LS-DOS Ready`. TRSDOS stays in map 2 (OPREG
   `0x86`); LS-DOS switches to map 3 (OPREG `0x87`) after setup. The 80×24
   text helper follows both maps.
-- The curated CP/M 3 image boots to `A>` after the date/time prompts and runs
-  `DIR` (`tests/test_model4.py cpm`). Wiring `DR` as a plain latch even while
-  the WD1793 is BUSY fixed the bootstrap's overlapping seek loads.
+- The curated CP/M 3 image boots to `A>` after the date/time prompts, runs
+  `DIR` and executes the on-disk `DATE.COM` application
+  (`tests/test_model4.py cpm`). Wiring `DR` as a plain latch even while the
+  WD1793 is BUSY fixed the bootstrap's overlapping seek loads.
 - A clean-room Model 4 ROM (`roms/model4-synthetic.rom.b64`) and JV3 disk
   (`disks/model4-synthetic.dsk`) boot end-to-end without preserved code: the
   ROM shows an 80×24 monitor, `DIR` lists a synthetic directory and `B` reads
@@ -411,8 +412,8 @@ Next: the remaining timing approximation is the Model III character-generator
 blank-line gate; the generic boot/`PRINT 9` trace does not exercise it. Floppy
 hardware is in place, but full TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS validation
 on the Model I/III awaits preserved system-disk images. Model 4 TRSDOS 6 /
-LS-DOS 6.3 boots are complete; CP/M 3 reaches `A>` and runs `DIR`, while the
-general `.COM` harness (M4-4) and exact WD1773 step/precomp timing remain
+LS-DOS 6.3 boots are complete; CP/M 3 reaches `A>`, runs `DIR` and executes
+on-disk `.COM` applications, while exact WD1773 step/precomp timing remains
 open. The Model I TRSDOS 2.3 path also lacks an EI boot ROM. Model II v2 boots
 preserved TRSDOS 2.0b to `TRSDOS READY`; its interrupt/CRT timing is
 functional rather than cycle-exact. The Tk frontend in `ui/` supports all four
