@@ -15,7 +15,10 @@ dot patterns are intentionally not stored here.
 """
 from __future__ import annotations
 
-from .spec import VRAM_HEIGHT, VRAM_WIDTH, FORM_START, FORM_END
+from .spec import (VRAM_DISPLAY_ORIGIN, VRAM_HEIGHT, VRAM_SIZE, VRAM_WIDTH,
+                   FORM_START, FORM_END)
+
+VRAM_MASK = VRAM_SIZE - 1
 
 # Indexed by glyph code 0x00..0x1E.  The shapes follow the confirmed dot
 # patterns: four corners, four tees, four thin-stroke tees, four crosses and
@@ -65,13 +68,25 @@ class Video:
     def columns(self) -> int:
         return VRAM_WIDTH if getattr(self.bus, 'columns_80', True) else 40
 
+    @property
+    def display_origin(self) -> int:
+        """Stable VRAM offset of the live screen (CPU ``FD00``) [S].
+
+        TRSDOS 2.0 writes its prompt at ``FD00`` while the CRTC start-address
+        registers remain zero.  A fixed bias keeps the visible window steady
+        when TRSDOS scrolls by moving VRAM contents.
+        """
+        return VRAM_DISPLAY_ORIGIN
+
     def screen_text(self) -> str:
         rows = []
         width = self.columns
+        origin = self.display_origin
+        vram = self.bus.vram
         for row in range(self.height):
-            base = row * VRAM_WIDTH
+            base = origin + row * VRAM_WIDTH
             rows.append(''.join(
-                decode_cell_m2(self.bus.vram[base + col])
+                decode_cell_m2(vram[(base + col) & VRAM_MASK])
                 for col in range(width)
             ))
         return '\n'.join(rows)
@@ -87,6 +102,8 @@ class Video:
     def reverse_mask(self) -> list[list[bool]]:
         """Per-cell reverse-video flags for a future pixel renderer [C]."""
         width = self.columns
-        return [[is_reverse(self.bus.vram[row * VRAM_WIDTH + col])
+        origin = self.display_origin
+        vram = self.bus.vram
+        return [[is_reverse(vram[(origin + row * VRAM_WIDTH + col) & VRAM_MASK])
                  for col in range(width)]
                 for row in range(self.height)]

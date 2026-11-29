@@ -4,14 +4,15 @@ This is not TRSDOS or any preserved ROM code.  The 2K synthetic boot strap
 mirrors the documented handoff: it banks itself out, selects drive 0 in FM
 mode, reads track 0 sector 1 into ``0x0E00`` and jumps there.  The 128-byte
 boot sector clears the 2K VRAM window and prints a banner plus a synthetic
-directory line.  [C for hardware path, S for synthetic payload]
+directory line at the same ``FD00`` display origin used by TRSDOS 2.0.
+[C for hardware path, S for synthetic payload and display bias]
 """
 from __future__ import annotations
 
 from machine.minidos import _Asm
 
 from .disk import make_model2_dmk
-from .spec import ROM_SIZE, VRAM_BASE, VRAM_SIZE
+from .spec import ROM_SIZE, VRAM_BASE, VRAM_DISPLAY_ORIGIN, VRAM_SIZE
 
 SYNTHETIC_BANNER = b'MODEL 2 SYNTHETIC DISK'
 SYNTHETIC_LISTING = b'BOOT 128  DIR 256'
@@ -69,12 +70,12 @@ def _build_boot_sector() -> bytes:
     a.b(0x78, 0xB1)          # LD A,B / OR C
     a.jr('CLS', 'NZ')
 
-    a.ld_de_nn(VRAM_BASE)
+    a.ld_de_nn(VRAM_BASE + VRAM_DISPLAY_ORIGIN)
     a.ld_hl_nn(0)            # patched to BANNER
     banner_fix = len(a.buf) - 2
     a.call('PRINT')
 
-    a.ld_de_nn(VRAM_BASE + 80)
+    a.ld_de_nn(VRAM_BASE + VRAM_DISPLAY_ORIGIN + 80)
     a.ld_hl_nn(0)            # patched to LISTING
     listing_fix = len(a.buf) - 2
     a.call('PRINT')

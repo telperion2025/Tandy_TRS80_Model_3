@@ -20,7 +20,7 @@ from model2.bootrom import (                             # noqa: E402
 from model2.disk import load_image, make_model2_dmk      # noqa: E402
 from model2.keyboard import typing_key                   # noqa: E402
 from model2.machine import Model2                        # noqa: E402
-from model2.spec import ROM_SIZE                         # noqa: E402
+from model2.spec import (ROM_SIZE, VRAM_BASE, VRAM_DISPLAY_ORIGIN)  # noqa: E402
 
 FAILURES = []
 
@@ -33,10 +33,11 @@ def check(name, cond, detail=""):
 
 def _handoff_disk():
     # BOOT code disables the ROM, maps VRAM and writes a visible marker.
+    marker = VRAM_BASE + VRAM_DISPLAY_ORIGIN
     boot_code = bytes([
         0x3E, 0x00, 0xD3, 0xF9,              # LD A,0 / OUT (F9),A
         0x3E, 0x80, 0xD3, 0xFF,              # LD A,80 / OUT (FF),A
-        0x21, 0x00, 0xF8,                    # LD HL,F800
+        0x21, marker & 0xFF, marker >> 8,    # LD HL,FD00
         0x36, ord('H'),                      # LD (HL),'H'
         0x76,                                # HALT
     ])
@@ -79,14 +80,8 @@ def test_contract():
 
 
 def _trsdos_screen(machine) -> str:
-    """TRSDOS 2.0's 80-column display starts at VRAM offset ``0x500``."""
-    vram = machine.bus.vram
-    origin = 0x500
-    return '\n'.join(
-        ''.join(chr(byte & 0x7F) if 0x20 <= (byte & 0x7F) <= 0x7E else ' '
-                for byte in vram[origin + row * 80:origin + (row + 1) * 80])
-        for row in range(24)
-    )
+    """Read the prompt through the same renderer used by the frontends."""
+    return machine.video.screen_text()
 
 
 def _send_key(machine, ch: str) -> None:
@@ -131,6 +126,8 @@ def test_preserved_image():
           hex(m.bus.ram[BOOT_ENTRY]))
     check("TRSDOS boots to the date prompt",
           'Enter Date (MM/DD/YYYY)' in _trsdos_screen(m))
+    check("frontend renderer finds the TRSDOS screen origin",
+          m.video.display_origin == 0x500, hex(m.video.display_origin))
     check("keyboard CTC vector loaded", m.bus.ctc.vector(3) == 0xA6,
           hex(m.bus.ctc.vector(3)))
 

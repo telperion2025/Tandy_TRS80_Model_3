@@ -46,9 +46,10 @@ def test_reverse_mirror():
 
     m = Model2(b'')
     m.bus.port_out(PORT_STATUS_BANK, 0x80)
-    m.bus.vram[0] = 0x80                 # reverse forms glyph 0
-    m.bus.vram[1] = 0x00                 # plain forms glyph 0
-    m.bus.vram[2] = 0xC1                 # reverse A
+    base = m.video.display_origin
+    m.bus.vram[base] = 0x80              # reverse forms glyph 0
+    m.bus.vram[base + 1] = 0x00          # plain forms glyph 0
+    m.bus.vram[base + 2] = 0xC1          # reverse A
     check("screen keeps the glyph, not the reverse bit",
           m.video.screen_text().splitlines()[0][:3] == '┏┏A')
     mask = m.video.reverse_mask()[0]

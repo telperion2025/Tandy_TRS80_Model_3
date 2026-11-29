@@ -20,6 +20,10 @@ VRAM_SIZE = 0x800      # [C] 2K video RAM
 VRAM_BASE = 0xF800     # [C] overlay window when 0xFF D7 = 1
 VRAM_WIDTH = 80        # [C] 80-column mode
 VRAM_HEIGHT = 24       # [C] 24 rows
+# [S] TRSDOS 2.0 places the live screen at CPU FD00, i.e. VRAM offset 0x500.
+# The CRTC start-address registers stay zero, so the text view uses this
+# stable bias rather than trying to infer an origin from stale VRAM contents.
+VRAM_DISPLAY_ORIGIN = 0x500
 
 # [C] The character generator has 128 glyphs addressed by seven bits; VRAM
 # D7 is a reverse-video flag, not another glyph address.  Codes 0..30 are the

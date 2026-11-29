@@ -89,8 +89,9 @@ def test_video_attributes():
 
     m = Model2(b'')
     m.bus.port_out(PORT_STATUS_BANK, 0x80)     # map VRAM, 80 columns
-    m.bus.vram[0] = 0xC1                       # reverse 'A'
-    m.bus.vram[1] = 0x42                       # plain 'B'
+    base = m.video.display_origin
+    m.bus.vram[base] = 0xC1                    # reverse 'A'
+    m.bus.vram[base + 1] = 0x42                # plain 'B'
     check("80-column screen text", m.video.screen_text().splitlines()[0][:2] == 'AB')
     mask = m.video.reverse_mask()[0]
     check("reverse flag decoded", mask[0] and not mask[1])

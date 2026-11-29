@@ -131,7 +131,11 @@ Codes `0x00–0x1E` are the forms-drawing characters and `0x1F` is an arrow;
 `0x80–0x9F` are their reverse-video mirrors, not a separate graphics font.
 The old "no reverse video" claim is therefore rejected. `model2/video.py`
 renders these glyphs with a clean-room Unicode table; no character ROM binary
-is stored in the repository.
+is stored in the repository. Its text view uses a fixed display origin of
+`FD00` (VRAM offset `0x500`) [S]: TRSDOS 2.0 writes its prompt there while the
+boot ROM leaves the CRTC start address at zero. A fixed bias also keeps the
+visible window steady when TRSDOS scrolls by moving VRAM contents; inferring
+an origin from nonblank cells would follow stale rows.
 
 The keyboard is an intelligent serial device: an 8021 in the keyboard
 converts closures to 8-bit codes and clocks them into a shift register on

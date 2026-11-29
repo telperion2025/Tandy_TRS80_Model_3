@@ -103,9 +103,10 @@ def test_step_and_scheduler():
 def test_video_shape():
     print("Model II video skeleton:")
     m = Model2(b'')
-    m.bus.vram[0] = ord('A')
-    m.bus.vram[80 + 79] = ord('Z')
-    m.bus.vram[81] = 150                 # reverse-video forms glyph 0x16
+    base = m.video.display_origin
+    m.bus.vram[base] = ord('A')
+    m.bus.vram[base + 80 + 79] = ord('Z')
+    m.bus.vram[base + 81] = 150          # reverse-video forms glyph 0x16
     text = m.video.screen_text()
     rows = text.split('\n')
     check("24 rows", len(rows) == 24, str(len(rows)))
