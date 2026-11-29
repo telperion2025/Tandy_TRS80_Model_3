@@ -4,7 +4,8 @@ Extracted from the *TRS-80 Model II Technical Reference Manual* (Radio Shack,
 1980), Eric Smith's reconstructed boot ROM/disassembly set, the TRSDOS-II
 reference manual, and trs80gp's documented Model II behaviour. Confidence
 marks match `design-spec.md`: **[C]** confirmed, **[S]** stated/secondary,
-**[TBD]** historical open blocker (all v2 blockers are now closed). Low eight
+**[TBD]** a historical marker retained where a source conflict was recorded;
+no [TBD] blocker remains open in the delivered v2 scope. Low eight
 address bits only are decoded; the upper byte of
 the Z80 port word is ignored [C].
 
@@ -163,7 +164,8 @@ operation, and Eric Smith's hardware notes.
   `0x0E00`**, checks `BOOT` at `0x1000` and `DIAG` at `0x1400`, calls
   `0x1404`, then jumps to `0x1004` (TRSDOS).
 - ROM revisions differ: v1 has no hard-disk boot; v3/v4 have hard-disk boot
-  logic; v5 has no ROM checksum. Hard disk is out of scope for v1.
+  logic; v5 has no ROM checksum. Hard disk is out of scope for the delivered
+  v2 scope.
 
 Sources: TRM system/troubleshooting section; Eric Smith
 `trs80m2boot/boot_v3.asm`, `m2_cpu_roms/bootRomDiffs.txt`; trs80gp docs.
@@ -202,11 +204,11 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
   Both sources show in `0xFF` status.
 - Boot ROM requires one wait state per memory access when enabled; certain
   memory configurations add one M1 wait [C]. Fine CRT/timing effects are
-  explicitly coarse in emulator v1; trs80gp itself warns that Model II timing
-  and screen effects are incomplete. Functional interrupt sources are modeled
-  (keyboard CTC channel 3, RTC NMI, FDC PIO Port A, DMA IM2 and `RETI` daisy
-  release) and regression-tested, but cycle-exact interrupt latency is not
-  claimed.
+  explicitly coarse in the delivered v2 scope; trs80gp itself warns that Model
+  II timing and screen effects are incomplete. Functional interrupt sources
+  are modeled (keyboard CTC channel 3, RTC NMI, FDC PIO Port A, DMA IM2 and
+  `RETI` daisy release) and regression-tested, but cycle-exact interrupt
+  latency is out of scope and is not claimed.
 
 ## 8. Open verification checklist
 
@@ -224,11 +226,13 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 - [x] Reset values for `0xFF` video/bank latch. MAME clears the shared page
       latch at reset: bank 0, VRAM disabled, video on, RTC interrupt disabled,
       80 columns; `F9` D0 independently enables the boot ROM.
-- [x] Fine interrupt/timing behaviour against trs80gp traces. Functional
-      sources and daisy order are covered by `test_model2_input.py`,
-      `test_model2_dma.py` and the preserved-image boot. Cycle-level latency
-      and CRT wait states remain intentionally coarse [S]: trs80gp documents
-      Model II timing as incomplete, so trace-exact conformance is not a gate.
+- [x] Functional interrupt/timing behaviour against trs80gp traces: the [x]
+      means the interrupt sources and daisy order are covered by
+      `test_model2_input.py`, `test_model2_dma.py` and the opt-in
+      preserved-image boot. Cycle-exact conformance was **not** a target:
+      cycle-level latency
+      and CRT wait states remain intentionally coarse [S] because trs80gp
+      documents Model II timing as incomplete.
 - [x] Emulate the Z80 DMA at `0xF8` and its interrupt. Preserved TRSDOS
       programs a DMA instruction stream after the boot handoff and waits on
       it. v2 models the data path cooperatively with the WD1791 DRQ/RDY lines,

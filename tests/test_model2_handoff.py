@@ -7,11 +7,17 @@ a marker routine, and the ROM must verify both signatures, call the DIAG
 entry and jump to the boot entry.  An optional preserved-image check can be
 enabled with ``MODEL2_TRSDOS_DISK`` for local development.
 """
+import base64
+import hashlib
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+
+HANDOFF_ROM_SHA256 = (
+    'd3d8c7eb9441bf0c5876615a316ac03cb41d3c4e0bb142bece54a2cff5ae3762'
+)
 
 from model2.bootrom import (                             # noqa: E402
     BOOT_ENTRY, BOOT_SIGNATURE, DIAG_ENTRY, DIAG_SIGNATURE,
@@ -53,6 +59,20 @@ def _handoff_disk():
     sectors[13] = b'DIAG' + diag_code
     return make_model2_dmk({(0, sector): data
                             for sector, data in sectors.items()})
+
+
+def test_committed_rom_hash():
+    """Pin the committed base64 artifact so source/asset drift fails CI."""
+    print("Model II committed handoff ROM:")
+    path = os.path.join(ROOT, 'roms', 'model2-handoff.rom.b64')
+    with open(path, encoding='ascii') as handle:
+        committed = base64.b64decode(''.join(handle.read().split()),
+                                     validate=True)
+    digest = hashlib.sha256(committed).hexdigest()
+    check("committed handoff ROM sha256", digest == HANDOFF_ROM_SHA256,
+          digest)
+    check("committed ROM matches model2.bootrom",
+          committed == TRSDOS_HANDOFF_ROM)
 
 
 def test_contract():
@@ -158,7 +178,8 @@ def test_preserved_image():
           'FREE GRANULES' in _trsdos_screen(m))
 
 
-TESTS = {"contract": test_contract, "preserved": test_preserved_image}
+TESTS = {"hash": test_committed_rom_hash, "contract": test_contract,
+         "preserved": test_preserved_image}
 
 
 def main(argv=None):

@@ -15,14 +15,17 @@ For a faster core loop, use `--no-m4-gate`; to run one module, use
 `--only test_model4`. Set `PYTHONDONTWRITEBYTECODE=1` if you want to avoid
 writing bytecode (the runner does this for you).
 
-Pytest equivalent:
+Pytest subset (**not** the equivalent gate):
 
 ```sh
 python3 -m pytest -q tests
 ```
 
-`tests/conftest.py` provides a second guard that fails a test if older code
-appends to a module's `FAILURES` list without calling `check()`.
+Pytest collects the script-style modules and their `check()` assertions, and
+`tests/conftest.py` fails a test if older code appends to a module's `FAILURES`
+list without calling `check()`. It does **not** run
+`tools/run_m4_acceptance.py all`, so the Model 4 compatibility gate is only
+covered by the canonical runner above.
 
 Optional external oracles:
 

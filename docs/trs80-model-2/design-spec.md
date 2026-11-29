@@ -20,9 +20,9 @@ Confidence marks per house style: **[C]** confirmed against sources,
 **[S]** stated in sources, re-verify against the Service Manual /
 Technical Reference during implementation, **[TBD]** open blocker.
 
-**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. Clean-room synthetic ROMs and disks are the portable alternative and are preferred whenever preserved fidelity is not needed.
+**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. The clean-room ROM/disk assets explicitly named in `NOTICE` are original MIT-covered code/assets and are preferred whenever preserved fidelity is not needed.
 
-Primary sources/oracles to curate in Stage M2-0: the Model II Service
+Primary sources/oracles curated in Stage M2-0 (COMPLETE): the Model II Service
 Manual / Technical Reference (archive.org), Ira Goldklang's TRS-80 Revived
 Site (`trs-80.com` model-II pages and disassemblies), the Wikipedia/HandWiki
 hardware write-ups used for this draft [C], and **trs80gp**, which emulates
@@ -116,9 +116,9 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 1. **M2-0 — curation (COMPLETE)**: TRM/OCR, boot-strap ROM reconstruction and
    port-table extraction are complete in `port-tables.md` and
    `resources/trs80-model-2.md`. The clean-room font table and exact DMK/IMD
-   density flags for mixed-density track 0 are resolved. ROM/system-disk
-   preservation images are sourced from archives and checksum-verified per
-   the policy above.
+   density flags for mixed-density track 0 are resolved. The preserved TRSDOS
+   2.0b disk is an opt-in local reference (`MODEL2_TRSDOS_DISK`), not a
+   committed image; the committed handoff ROM is clean-room.
 2. **M2-1 — bus + boot (COMPLETE)**: port I/O, boot ROM, synthetic clean-room
    boot sector on a mixed-density 8" image (the MINIDOS method, adapted to
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
@@ -135,7 +135,8 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 5. **M2-4 — shared frontends (COMPLETE)**: `--model m2` is accepted by both the
    Tk and curses frontends; the shared `FrontendController` boots the synthetic
    disk, maps serial key codes, and renders the 80×24/40×24 VRAM grid. Save
-   states and cassette menus are explicitly unavailable on Model II.
+   states round-trip like the other machines; cassette actions are reported
+   unsupported because the Model II has no cassette port.
 6. **M2-5 — preserved DOS handoff (COMPLETE)**: a clean-room bootstrap in
    `model2/bootrom.py` reads all 26 logical track-0 sectors into `0x0E00`,
    verifies `BOOT`/`DIAG`, calls `0x1404` and jumps to `0x1004`. It passes
@@ -143,8 +144,9 @@ is not possible because `0xFF` D3–D0 are write-only [C].
    Z80 DMA, CTC keyboard IRQ, FDC PIO vectors, RTC NMI and `RETI` daisy release
    needed to reach `TRSDOS READY` and accept `DIR`
    (`tests/test_model2_handoff.py`; `roms/model2-handoff.rom.b64` can be
-   selected with `--rom` alongside `--disk`). Cycle-exact timing is not
-   claimed.
+   selected with `--rom` alongside `--disk`). Cycle-exact timing is out of
+   scope: functional interrupt traces are checked, but cycle-level latency
+   and CRT wait states are deliberately coarse.
 
 ## 6. Acceptance targets
 

@@ -11,7 +11,7 @@ Source collection for the Model I extension of the from-scratch TRS-80 emulator.
 ## Source code oracles
 
 - **xtrs (Tim Mann, later EtchedPixels/xtrs)** — the reference behaviour oracle used for the Model I port: clock 1.774080 MHz, 40 Hz timer interrupt (44352 T), interrupt latch at 0x37E0-0x37E3 (memory-mapped, active-high, read-acknowledges the timer bit, write = mask), keyboard rows 0x3800-0x3BFF OR-ed (NOT one-hot like Model III), printer 0x37E8, cassette select 0x37E4, FDC 0x37EC-0x37EF: ([GitHub](https://github.com/EtchedPixels/xtrs)).
-- **trs80gp (George Phillips)** — timing-accuracy reference for the Model I; its video decode handles the two 64-glyph character-ROM halves the Level II ROM relies on ([S] to settle against it: 0xC0-0xFF aliasing).
+- **trs80gp (George Phillips)** — timing-accuracy reference for the Model I; its video decode handles the two 64-glyph character-ROM halves the Level II ROM relies on. The 0xC0–0xFF aliasing question is **settled**: those codes are another copy of 0x80–0xBF per xtrs `trs_screen_write_char` (see `docs/trs80-model-1/design-spec.md` §2).
 
 ## ROM sources and disassemblies
 

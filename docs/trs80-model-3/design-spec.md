@@ -8,7 +8,7 @@ Out of scope for v1: sound card extras, gate-level accuracy. The machine to emul
 
 **Family extension (2026-11-29):** the repo now also implements the **TRS-80 Model II** (port-I/O business machine, WD1791, 8" floppies, BIOS-on-disk) and the **TRS-80 Model IV / 4/4P/4D** (Model III superset: 4 MHz, 80×24, banked 128K, WD1770/1773, TRSDOS 6 and CP/M 3). Their specifications live at `docs/trs80-model-2/design-spec.md` and `docs/trs80-model-4/design-spec.md`; the Model 4 reuses the Model III layers directly, the Model II reuses only the CPU core and host tooling. Model II v2 and Model 4 M4-1/M4-2/M4-3/M4-4 are complete for their curated acceptance scopes.
 
-**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. Clean-room synthetic ROMs and disks are the portable alternative and are preferred whenever preserved fidelity is not needed.
+**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. The clean-room ROM/disk assets explicitly named in `NOTICE` are original MIT-covered code/assets and are preferred whenever preserved fidelity is not needed.
 
 Synthetic ROM and system-disk reconstructions remain the preferred portable, redistributable alternative and a standing project goal; preserved originals are development references for validating historical fidelity under this policy.
 
@@ -19,7 +19,7 @@ Confidence marks, as per your emulator house style: **[C]** confirmed against so
 - Standalone (integrated box, one board) Z80 machine.
 - CPU: Zilog Z80 (later units Z80A derated) at **2.0275 MHz**.
 - RAM configurations: 4K / 16K factory, expandable to 48K onboard; a popular 50-pin edge expansion at the rear for further options.
-- ROM: **14 KB** (ROM A 8K + ROM B 4K + ROM C 2K), mapped `0x0000–0x37FF`, containing Level II BASIC and the Model III bootstrap/loader. Verified ROM image: `roms/model3.rom` (Rev C) [C].
+- ROM: **14 KB** (ROM A 8K + ROM B 4K + ROM C 2K), mapped `0x0000–0x37FF`, containing Level II BASIC and the Model III bootstrap/loader. Verified ROM image: `roms/model3.rom.b64` (Rev C) [C].
 - Video: 64×16 text, 1K video RAM at `0x3C00–0x3FFF`, bitmap-addressable; **128×48 block graphics** via 2×3 semigraphics cells (ASCII high codes 128–191).
 - Storage: cassette (500 and 1500 baud) and optional internal 5.25" floppy (**WD1793** controller, 1 MHz clock, up to 4 drives).
 - Ports: centronics line printer, RS-232 option. Sound is 1-bit via the cassette-aux line [S] — no internal speaker.
@@ -49,34 +49,38 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 
 ## 4. Component design
 
-### 4.1 Z80 core (`z80.py`)
+### 4.1 Z80 core (`z80/core.py`)
 
 - Full documented instruction set: all 252 opcodes plus `CB`, `ED`, `DD`, `FD`, `DDCB`, `FDCB` blocks.
 - Undocumented behaviour that software depends on: **X and Y flags** (bits 3 and 5 of the flag register), `OUT (C), 0` emitting 0x00 (not 0xFF), `LD A,I/R` flag effects, `BIT n,(HL)` X/Y quirks (settled against trs80gp: WZ/MEMPTR bits 13/11). Break Mode III disk protections if these are faked [S].
 - M-cycle-level timing: T-states are charged per M-cycle (opcode fetch 4+refresh, mem read/write 3, port 4), and the Z80 core exposes each memory WAIT-sample T-state to the bus. TRSDOS timing loops and copy-protected disk reads need believable timing; the Model III/4 buses now add raster-driven video WAIT states on top of that base. Model I and ZEX keep the plain no-wait bus. [C]
 - Interrupts: maskable RTC INT at **30 Hz (60 Hz machines) / 25 Hz (50 Hz machines)** in interrupt mode 1, plus maskable cassette-edge and I/O-bus interrupts via the `0xE0` status/mask pair, and NMI from the FDC/Motor-Time-Out path programmed via port `0xE4`. Individual interrupts cleared by their documented strobes (RTC: read `0xEC`; cassette: read `0xFF`) [C].
 - **Video wait states (must emulate)**: the hardware forces the CPU to WAIT on video-RAM access unless BLANK* is active (h/retrace, v/retrace, or the last 4 scan lines of each 12-line character block). Port `0xEC` bit 5 gates the generator (0 = disabled, 1 = enabled) despite the DISWAIT name; the field name is retained for save-state compatibility. The implementation uses per-access WAIT samples and gates on the h/v-retrace boundaries fitted from trs80gp 2.5.8; it does not separately model the character-generator blank lines. [C]
-- Validation: run the ZEXDOC/ZEXALL instruction exercisers plus a golden-log test comparing against a reference core (e.g. onzeboot/z80test vectors) [C].
+- Validation: ZEXDOC/ZEXALL full clean passes were observed with the optional
+  `tools/zex_runner.py` (historical result; the GPL-2.0 binaries are not
+  bundled). The repeatable gate is `tests/test_z80_core.py`, which locks in the
+  flag behaviour settled earlier with optional trs80gp probes; an
+  onzeboot/z80test golden-log runner is not shipped. [C]
 
-### 4.2 Memory bus (`memory.py`)
+### 4.2 Memory bus (`machine/bus.py`)
 
 - 64K flat array with read/write hooks per region: ROM (writes ignored unless a debug config allows RAM at 0), keyboard rows (read-only), video RAM (plain RAM; display reads it), main RAM.
 - Reads of unmapped/partial-RAM holes: return 0xFF [S].
 - One memory trap at `0x37E8`/`0x37E9`, aliasing the line-printer status port `0xF8` (per manual: these two addresses are deleted from the ROMC* strobe) [C].
 
-### 4.3 Video (`video.py`)
+### 4.3 Video (`machine/video.py`)
 
 - The Model III display is a character-cell grid: byte code points map to a 64-char ASCII subset plus 128 graphics cells, each graphics cell divided into 2×3 blocks by the individual bits (bit 0 = top-left, etc.) [C].
 - Render 64×16 and the ROM's 32×16 (business/word processing) mode by scaling; the 32-char mode is MODSEL character-width doubling, not a second video RAM layout [C]. Stage 5 exposes this as `Video.screen_text_32()`; `screen_text()` stays 64-column so earlier assertions are unchanged.
 - Output: a 640×240 black-and-white logical screen (64×16 cells, 10×15 px). The core has no separate Model III pixel framebuffer, so the Tk frontend draws the cell grid directly, including real semigraphics squots and MODSEL latching. No CRT timing emulation.
 - Ship a code-point→index font table derived from the ROM or a clean redraw (avoid verbatim Tandy font data lifted from other emulators).
 
-### 4.4 Keyboard (`keyboard.py`)
+### 4.4 Keyboard (`machine/keyboard.py`)
 
 - 8×8 key matrix strobed by KYBD* at `0x3800–0x3BFF`; full keycap↔(address,bit) map in `reference-data.md` (e.g. ENTER/CLEAR/BREAK/arrows/SPACE at `0x3840`, LEFT/RIGHT SHIFT, CONTROL, CAPS, F1–F3 at `0x3880`) [C]. No port `0xFE` on the Model III [C].
 - Host frontend maps a host key event to (row, bit), so all 65 keys work incl. BREAK, four arrow keys, CLEAR. BREAK must deliver the ROM's expected key-matrix code and jump behaviour, not a hard CPU reset [S]. Stage 5 adds `typing_key()` for lowercase letters and the full supported shifted-punctuation set; the BASIC ROM still echoes keywords in upper case.
 
-### 4.5 Cassette (`cassette.py`)
+### 4.5 Cassette (`machine/cassette3.py`)
 
 - Both ROM formats: 500 baud and 1500 baud (Model III fast tape) [C from TRM]. 500 baud: 250 µs output pulse, Model I-compatible read circuitry. 1500 baud: output squarewave varying **1320–2680 Hz** (data 01H → 1320 Hz, 02H → 2680 Hz per the TRM's 1500-baud write circuitry); input via zero-crossing detector feeding rising/falling-edge flip-flops, either of which can raise an INT (only one edge latch enabled at a time; reading port `0xFF` clears them) [C].
 - Interface: load/save WAV (semi-realistic audio) and a fast "raw bit log" for QA. Stage 5 implements this in the shared `media/cassette_media.py`: mono 8-bit PCM WAV and CAS byte streams at 500/1500 baud, with machine-ready `in_transitions`. `CLOAD`, `CSAVE`, `SYSTEM` and software-tape titles must all work. Cassette motor controlled by CASMOTORON (port `0xEC` bit 1, relay); BASIC reads the tape through port `0xFF` (bit 7 = 500 baud, bit 0 = 1500 baud) [C].
@@ -96,13 +100,17 @@ I/O space (Z80 `IN`/`OUT`, low port byte decoded — **confirmed from the 1981 T
 - Cassette-aux sound [S]: with the cassette motor OFF, `0xFC`–`0xFF` data bits
   drive a 1-bit DAC using the Model I level table `{0:127, 1:254, 2:0, 3:127}`
   at 11,025 Hz. The Tk View menu monitors transitions and exports 8-bit PCM WAV.
-- RS-232: bit-banged, speak to a PTY at the host — later item, stub v1 [TBD v2].
+- RS-232: the Model III's `0xE8–0xEB` window is decoded as an idle stub in
+  `machine/bus.py` (no host PTY or UART loopback); the working TR1602 UART is
+  implemented for the Model I Expansion Interface in `model1/ei.py`. Host-side
+  Model III serial transfer remains out of scope; the old [TBD v2] marker is
+  therefore closed as out of scope rather than pending work.
 - Real-time-clock, clock chip interrupts: None in the base Model III. Timer exclusion — none.
 
 ### 4.8 Host frontends
 
-IMPLEMENTED: a single `tkinter` window (`ui/tk_frontend.py`) drives both
-models. The Tk-free `ui/frontend.py` controller owns boot, frame stepping,
+IMPLEMENTED: a single `tkinter` window (`ui/tk_frontend.py`) drives all four
+machines. The Tk-free `ui/frontend.py` controller owns boot, frame stepping,
 key press/release, cassette import/export and save states; `ui/keymap.py`
 derives SHIFT from the typed character; `ui/render.py` supplies the Model I
 PPM raster cell geometry and Model III text/graphics helpers. Model III is
@@ -132,7 +140,7 @@ roms/  disks/      # preserved and clean-room development assets
 
 ## 6. Implementation stages
 
-1. **Stage 0 — Z80 core**: COMPLETE (`z80/core.py` + `tests/test_z80_core.py`). Full ZEXDOC and ZEXALL passes are clean with the checkpointed runner: both reach `Tests complete` and warm boot with zero CRC `ERROR` lines.
+1. **Stage 0 — Z80 core**: COMPLETE (`z80/core.py` + `tests/test_z80_core.py`). Historical optional-oracle runs of ZEXDOC/ZEXALL reached `Tests complete` and warm boot with zero CRC `ERROR` lines; the GPL-2.0 binaries are not bundled, so this is not a repeatable repository gate.
 2. **Stage 1 — memory/ROM/video/keyboard**: COMPLETE. Real Rev C ROM boots to `READY`; line editor, `CLS`, `PRINT 9` and the interrupt-driven key scan work.
 3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
@@ -206,4 +214,4 @@ Remaining [TBD] — **all closed 2026-11-25**, details in `docs/trs80-model-3/re
 - Cassette leader/sync/header/block formats for BASIC, SYSTEM, EDTASM and Level I files, plus 500/1500-baud bit encodings [CLOSED].
 - FDC chip identity: **WD1793** (1 MHz clock, 1024 µs wait watchdog, per the TRM controller-board section) [CLOSED].
 - Keyboard matrix map: full keycap ↔ (address `0x3801–0x3880`, bit) table, including LEFT/RIGHT SHIFT, CONTROL, CAPS, F1–F3, BREAK [CLOSED].
-- ROM version: **Rev C set** (ROM A 9639, ROM B 407C, ROM C 2EF8 — the Rev C chip that shipped in machines and is used by every major emulator; trs-80.com's 2B91 refers to an earlier ROM C revision). Verified dump committed at `roms/model3.rom`; watch the `0x37E8`/`0x37E9` printer pass-through when dumping ROM C [CLOSED].
+- ROM version: **Rev C set** (ROM A 9639, ROM B 407C, ROM C 2EF8 — the Rev C chip that shipped in machines and is used by every major emulator; trs-80.com's 2B91 refers to an earlier ROM C revision). Verified dump committed at `roms/model3.rom.b64`; watch the `0x37E8`/`0x37E9` printer pass-through when dumping ROM C [CLOSED].

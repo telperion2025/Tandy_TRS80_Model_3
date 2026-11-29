@@ -19,12 +19,13 @@ python3 -m ui.curses_frontend --model m3
 ```
 
 Run directly from a checkout as above; no installation or third-party package
-is required. Optionally, `python3 -m pip install -e .` exposes `trs80-tk` and
-`trs80-curses` console scripts (use the `test` extra for pytest).
+is required. pytest is optional for collection-based runs (`python3 -m pip
+install -e '.[test]'`); no console scripts are installed.
 
 Run the full gate with `python3 tools/run_all_tests.py`; see `tests/README.md`
-for pytest equivalence and optional external oracles. The same gate runs in
-GitHub Actions on every push and pull request.
+for pytest scope (pytest does not run the Model 4 gate) and optional external
+oracles. The same gate runs in GitHub Actions on Python 3.10 and 3.11 for every
+push and pull request.
 
 ## Status
 
@@ -476,6 +477,8 @@ presumed abandonware for this limited use. Rights holders who object should
 open a repository issue; the file will be removed promptly.
 
 Sources and hashes are pinned in `roms/README.md`, `disks/README.md`,
-`ia-trsdos13/README.md` and `NOTICE`. Clean-room synthetic ROMs and disks
-remain the preferred portable alternative; preserved originals are not needed
-to build or run the emulator.
+`ia-trsdos13/README.md` and `NOTICE`; the preserved files are named explicitly
+there, and unnamed new images are not covered by this policy. Clean-room
+synthetic ROMs and disks are original MIT-covered assets and remain the
+preferred portable alternative; preserved originals are not needed to build or
+run the emulator.

@@ -25,7 +25,7 @@ Run everything with:
 ```sh
 python3 tools/run_all_tests.py
 MODEL2_TRSDOS_DISK=/path/to/trsdos-2.0b.dmk python3 tools/run_all_tests.py
-python3 -m pytest -q tests
+python3 -m pytest -q tests   # collection subset only; does not run the M4 gate
 ```
 
 See the main README for scope exclusions and `NOTICE` for preserved-asset

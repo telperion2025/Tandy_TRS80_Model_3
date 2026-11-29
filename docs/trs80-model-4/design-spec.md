@@ -18,7 +18,7 @@ boot validation reference; no aftermarket ROM is required. The Model 4P
 the one functional 4P difference that matters: **no cassette port**
 (cassette-aux audio routes to the internal speaker in Model III mode) [C].
 
-**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. Clean-room synthetic ROMs and disks are the portable alternative and are preferred whenever preserved fidelity is not needed.
+**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. The clean-room ROM/disk assets explicitly named in `NOTICE` are original MIT-covered code/assets and are preferred whenever preserved fidelity is not needed.
 
 Confidence marks per house style: **[C]** / **[S]** / **[TBD]** (the last is
 retained only for unresolved manual conflicts outside delivered scope). The
@@ -104,7 +104,7 @@ page-0/page-1 order at `0xF800`.
    `roms/model4.rom.b64`; preserved boot disks are
    `disks/trsdos-6.02.01-ar-set1.dmk`,
    `disks/lsdos-6.03.01-1h-set1.dmk` and
-   `disks/cpm-plus-3.0-model4-1.dmk`. Synthetic equivalents are implemented
+   `disks/cpm-plus-3.0-model4-1.dsk`. Synthetic equivalents are implemented
    in `machine/model4_synthetic.py` and remain the preferred portable
    alternative.
 2. **M4-1 — Model III-compat boot (COMPLETE)**: `machine/model4.py`
@@ -141,8 +141,10 @@ page-0/page-1 order at `0xF800`.
    `DIR` and executes the on-disk `DATE.COM` application, returning to the
    prompt (`tests/test_model4.py cpm`). The preserved Montezuma CP/M 2.2
    system disk also boots to `A>`, renders its inverse-video banner and runs
-   `DIR` (`tests/test_model4.py cpm22`). ZEXDOC/ZEXALL pass through the repo's
-   CP/M harness at the CPU level.
+   `DIR` (`tests/test_model4.py cpm22`). ZEXDOC/ZEXALL full clean passes are
+   **historical optional-oracle results** from `tools/zex_runner.py` (flat
+   64K fake-BDOS harness); the GPL-2.0 binaries are not bundled, so CI does
+   not rerun them and they are not part of CP/M acceptance.
 
 ## 6. Acceptance targets
 
@@ -152,8 +154,9 @@ page-0/page-1 order at `0xF800`.
 - TRSDOS 6 / LS-DOS 6.3 boots from the preserved system-disk image
   (ROM mapped out, 80×24 active).
 - CP/M 3.0 boots to `A>` and runs a simple .COM (verified with the curated
-  disk's `DATE.COM`; ZEXDOC/ZEXALL also pass through the repo's CP/M ZEX
-  runner at the CPU level).
+  disk's `DATE.COM`). The ZEXDOC/ZEXALL passes were historical CPU-level runs
+  of `tools/zex_runner.py` with external binaries, not a CP/M harness or a
+  repeatable repository gate.
 - A clean-room ROM/disk pair boots to an 80×24 monitor, accepts `DIR` and
   loads its synthetic boot sector without any preserved Tandy or DOS bytes.
 

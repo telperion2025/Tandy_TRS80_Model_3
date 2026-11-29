@@ -10,7 +10,7 @@ Python, same house conventions as the Model III (spec before code,
 
 The headline target is the **1977 machine as shipped**: Z80, 4 KB Level I
 BASIC ROM, 4 KB RAM, cassette, 64×16 monochrome video, no Expansion
-Interface. The 12 KB Level II ROM (v1.3, 1978–79 upgrade) is supported as a
+Interface. The 12 KB Level II ROM (v1.3, 1982 upgrade) is supported as a
 second ROM option because it is the software platform the Model I is best
 remembered by.
 
@@ -214,8 +214,10 @@ fresh `>` prompt; both abandon a partially typed line and print no error.
 Built from the RetroStack `TRS-80-Model-I-System-ROMs` preservation repo
 (`rom_a_L1.bin` first 4K; `rom_a_L2_v13.bin` + `rom_b_L2_v13.bin`).
 Level II md5 `6f0ac8179fa01cc44720da319ce12a92`, Level I md5
-`1136f64e2c249848f956343862742e1e` [C, computed]. ROMs stay private to
-this repo, for use with the owner's real hardware.
+`1136f64e2c249848f956343862742e1e` [C, computed]. These preserved dumps are
+committed only as checksummed development references under `NOTICE`; the MIT
+license covers original code and the clean-room assets named there, not these
+images.
 
 ## 8. Stages
 

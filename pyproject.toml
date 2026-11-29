@@ -17,10 +17,6 @@ dependencies = []
 [project.optional-dependencies]
 test = ["pytest>=7"]
 
-[project.scripts]
-trs80-tk = "ui.tk_frontend:main"
-trs80-curses = "ui.curses_frontend:main"
-
 [tool.setuptools]
 py-modules = ["state"]
 

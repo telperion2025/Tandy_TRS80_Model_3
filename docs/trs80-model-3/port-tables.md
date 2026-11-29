@@ -232,7 +232,9 @@ emulator run; [S] = strong inference from the WD1793 data sheet/format docs.
     packed after `0x8704` in physical sector order and may end after the
     last used sector. Formatting rebuilds the file (offsets shift), and the
     fingerprint validates every header instead of a sparse sample.
-    Synthetic media only: no DOS image is shipped.
+    Preserved DOS images are committed as development references under
+    `NOTICE` and `disks/README.md`; the synthetic boot path does not need
+    them.
 
 18. **Command bits and byte-time watchdog** [C per WD1793 data sheet]. Type II
     decodes `m` (multiple records), `S`/`C` (side compare) and `E` (15 ms

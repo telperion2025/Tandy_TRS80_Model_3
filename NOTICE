@@ -1,27 +1,53 @@
 NOTICE — provenance and third-party assets
 
-Original emulator source code, tests, tooling and prose in this repository are
-licensed under the MIT License (see LICENSE). The following categories of
-material are NOT covered by that license and are included only as development
-references for historical fidelity testing:
+Original emulator source code, tests, tooling, prose, and the clean-room ROM
+and disk assets named below are licensed under the MIT License (see LICENSE).
+The preserved images explicitly listed here are NOT covered by that license
+and are included only as development references for historical fidelity
+testing. Coverage is by filename, not by directory glob.
 
-1. Preserved ROM images (`roms/*.rom.b64`)
-   - Tandy Model I Level I / Level II, Model III Rev C, and Model 4 v1 ROMs.
+1. Preserved ROM images (excluded from MIT)
+   - `roms/model1_level1.rom.b64`
+   - `roms/model1_level2.rom.b64`
+   - `roms/model3.rom.b64`
+   - `roms/model4.rom.b64`
    - Sources, checksums and notes: `roms/README.md`.
-   - Clean-room alternatives: `model2/synthetic.py`, `machine/model4_synthetic.py`,
-     and the generated `*-synthetic.rom.b64` files.
 
-2. Preserved system disks (`disks/*.dmk`, `disks/*.dsk`)
-   - TRSDOS, LS-DOS, NEWDOS/80, DOSPLUS and CP/M system disks used to verify
-     boot, prompts and harmless commands such as `DIR`.
-   - Sources, SHA-256/MD5 checksums and regeneration commands: `disks/README.md`.
-   - Clean-room alternatives: `machine/minidos.py`, `machine/model4_synthetic.py`,
+   Clean-room ROM assets (MIT-covered original code/assets assembled from this
+   project's own sources; no preserved ROM bytes):
+   - `roms/model2-handoff.rom.b64` (from `model2/bootrom.py`)
+   - `roms/model2-synthetic.rom.b64` (from `model2/synthetic.py`)
+   - `roms/model4-synthetic.rom.b64` (from `machine/model4_synthetic.py`)
+
+2. Preserved system disks (excluded from MIT)
+   - `disks/trsdos-2.3-model1.dmk`
+   - `disks/trsdos-1.3-model3.dmk`
+   - `disks/ldos-5.3.1-model3.dmk`
+   - `disks/newdos80-2.0-model3.dmk`
+   - `disks/dosplus-3.5-model3.dmk`
+   - `disks/trsdos-6.02.01-ar-set1.dmk`
+   - `disks/lsdos-6.03.01-1h-set1.dmk`
+   - `disks/cpm-plus-3.0-model4-1.dsk`
+   - `disks/cpm-2.2-montezuma-model4.dmk`
+   - Used only to verify boot, prompts and harmless commands such as `DIR`.
+   - Sources, SHA-256/MD5 checksums and notes: `disks/README.md`.
+
+   Clean-room disk assets (MIT-covered original code/assets; no proprietary
+   DOS or boot-ROM bytes):
+   - `disks/minidos-jv3.dsk`
+   - `disks/minidos-dmk.dsk`
+   - `disks/model4-synthetic.dsk`
+   - Generated from `machine/minidos.py`, `machine/model4_synthetic.py`,
      `tools/make_synthetic_disks.py` and `tools/make_synthetic_model4.py`.
 
-3. Archived Model III TRSDOS 1.3 source-format images (`ia-trsdos13/`)
-   - `.dmk`, `.imd` and `.img` extracts from a preserved TRSDOS 1.3 archive.
+3. Archived Model III TRSDOS 1.3 source-format images (excluded from MIT)
+   - `ia-trsdos13/Model III TRSDOS Disk Operating System and Basic Interpreter v01.03.00 (1980).dmk`
+   - `ia-trsdos13/Model III TRSDOS Disk Operating System and Basic Interpreter v01.03.00 (1980).imd`
+   - `ia-trsdos13/Model III TRSDOS Disk Operating System and Basic Interpreter v01.03.00 (1980).img`
    - The `.dmk` is byte-identical to `disks/trsdos-1.3-model3.dmk`.
    - Hashes and notes: `ia-trsdos13/README.md`.
+   - A preserved TRSDOS 2.0b DMK supplied through `MODEL2_TRSDOS_DISK` is an
+     opt-in local reference and is deliberately **not** committed.
 
 4. External conformance/comparison tools and data
    - ZEXDOC / ZEXALL are by Frank Cringle (derived from YY_corpus by Jan
@@ -39,9 +65,10 @@ Preserved ROM and disk images are development-only references. Unless informed
 otherwise, the maintainers treat these discontinued, 40-plus-year-old images
 as presumed abandonware for the limited purpose of boot and regression
 testing. This is a project policy, not a legal opinion or a grant of
-redistribution rights. Rights holders who object to any preserved file should
-open a repository issue; it will be removed promptly.
+redistribution rights. Rights holders who object to any preserved file listed
+above should open a repository issue; it will be removed promptly.
 
 Forks and redistributors should prefer the clean-room synthetic ROMs and disks
-when they do not need preserved-image fidelity. Do not assume that the MIT
-license for original code extends to any file listed above.
+when they do not need preserved-image fidelity. The MIT license for original
+code does not extend to any preserved file listed above; it does cover the
+clean-room assets explicitly named here.

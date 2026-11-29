@@ -79,19 +79,22 @@ character-ROM decode handles both identically. Level I error messages are
 
 ## Model II boot ROMs
 
-Both files are 2,048-byte clean-room boot straps assembled from
-`model2/synthetic.py`; no Tandy ROM bytes are used. They are base64 text and
+Both files are 2,048-byte clean-room boot straps assembled from this project's
+own sources (`model2/bootrom.py` for the handoff ROM, `model2/synthetic.py` for
+the synthetic ROM); no Tandy ROM bytes are used. They are base64 text and
 decode to a raw 2K plug-in boot ROM.
 
 | File | SHA-256 (decoded) | Purpose |
 |---|---|---|
-| `model2-handoff.rom.b64` | `58a9f2e1d5a39a2a02751c7aa044cb19148c6c58bd9f46b427868ca969f3f5ce` | Hands off to BIOS-on-disk for preserved TRSDOS 2.0b validation |
+| `model2-handoff.rom.b64` | `d3d8c7eb9441bf0c5876615a316ac03cb41d3c4e0bb142bece54a2cff5ae3762` | Hands off to BIOS-on-disk for preserved TRSDOS 2.0b validation |
 | `model2-synthetic.rom.b64` | `8fc093a2222e9313522675a31b866f7916de46440c8214ab34a9ec93316aec11` | Boots the committed synthetic disk end to end |
 
-`tests/test_model2_handoff.py` and `tests/test_model2_boot.py` verify these
-hashes and their handoff behaviour. Rights/policy notes for the preserved ROMs
-above and below apply only to those preserved images, not to these clean-room
-files.
+`tests/test_model2_handoff.py` pins the committed handoff ROM's SHA-256 (and
+checks it matches `TRSDOS_HANDOFF_ROM`) and exercises its boot handoff;
+`tests/test_model2_boot.py` checks the synthetic ROM's size and boot path but
+does **not** verify its hash. Rights/policy notes for the preserved ROMs above
+and below apply only to those preserved images, not to these clean-room files,
+which are MIT-covered original assets.
 
 ## model4.rom
 
