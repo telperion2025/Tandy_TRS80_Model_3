@@ -18,8 +18,8 @@ Two on-disk formats are supported:
 
 The image objects expose logical sectors to :mod:`model1.fdc`; the DMK
 reader/writer keeps the raw track bytes so sector writes and Write Track
-update them in place.  No proprietary disk images are shipped with this
-repo -- tests build small synthetic images.
+update them in place.  Tests build small synthetic images; preserved images
+are development-only references documented in `disks/README.md` and `NOTICE`.
 """
 from dataclasses import dataclass
 import os

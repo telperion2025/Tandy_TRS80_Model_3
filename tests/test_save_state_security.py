@@ -10,6 +10,7 @@ media is verified by content rather than just by path.
 Usage:
     PYTHONDONTWRITEBYTECODE=1 python3 -m tests.test_save_state_security
 """
+import copy
 import json
 import os
 import pickle
@@ -92,6 +93,35 @@ def test_pickle_payload_is_rejected():
     check("unknown root field rejected", ok)
 
 
+def test_snapshot_metadata_is_checked():
+    print("snapshot metadata:")
+    machine = blank_machine()
+    base = capture(machine)
+    cases = (
+        ("wrong version", "version", 1, "unsupported save-state version"),
+        ("wrong machine", "kind", "Model4", "different machine"),
+        ("wrong ROM", "rom_sha256", "0" * 64, "different ROM"),
+    )
+    for label, field, value, needle in cases:
+        snapshot = copy.deepcopy(base)
+        snapshot[field] = value
+        ok = raises_value_error(lambda s=snapshot: restore(machine, s), needle)
+        check(label + " rejected", ok)
+
+
+def test_inflight_fdc_cannot_be_saved():
+    print("FDC guard:")
+    machine = blank_machine()
+    machine.mount_disk(0, make_jv3({(0, 1): b"A" * 256}))
+    fdc = machine.bus.fdc
+    fdc._pending = object()
+    try:
+        ok = raises_value_error(lambda: capture(machine), "in-flight FDC")
+    finally:
+        fdc._pending = None
+    check("in-flight command cannot be saved", ok)
+
+
 def test_media_identity_is_content_based():
     print("media identity:")
     machine = blank_machine()
@@ -108,6 +138,8 @@ def test_media_identity_is_content_based():
 def main():
     test_file_roundtrip_preserves_wz()
     test_pickle_payload_is_rejected()
+    test_snapshot_metadata_is_checked()
+    test_inflight_fdc_cannot_be_saved()
     test_media_identity_is_content_based()
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURE(S):")

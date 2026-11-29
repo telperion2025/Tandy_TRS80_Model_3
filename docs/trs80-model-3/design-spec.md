@@ -2,13 +2,13 @@
 
 ## 1. Purpose and scope
 
-Build a from-scratch emulator of the Tandy Radio Shack **TRS-80 Model III** (1980), targeting **macOS and Linux**, that boots the real 14K Model III ROM into Level II BASIC, loads cassette and floppy software, and passes stock TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80.
+Build a from-scratch emulator of the Tandy Radio Shack **TRS-80 Model III** (1980), targeting **macOS and Linux**, that boots the real 14K Model III ROM into Level II BASIC, loads cassette and floppy software, and boots preserved TRSDOS 1.3 / LDOS 5.3 / NEWDOS/80 / DOSPLUS 3.5 to their native prompts and runs `DIR`.
 
 Out of scope for v1: sound card extras, gate-level accuracy. The machine to emulate is the base Model III: Z80, 16–48K RAM, cassette, optional internal floppy.
 
 **Family extension (2026-11-29):** the repo now also implements the **TRS-80 Model II** (port-I/O business machine, WD1791, 8" floppies, BIOS-on-disk) and the **TRS-80 Model IV / 4/4P/4D** (Model III superset: 4 MHz, 80×24, banked 128K, WD1770/1773, TRSDOS 6 and CP/M 3). Their specifications live at `docs/trs80-model-2/design-spec.md` and `docs/trs80-model-4/design-spec.md`; the Model 4 reuses the Model III layers directly, the Model II reuses only the CPU core and host tooling. Model II v2 and Model 4 M4-1/M4-2/M4-3/M4-4 are complete for their curated acceptance scopes.
 
-**ROM and disk-image policy (2026-11-29):** ROM dumps and proprietary system disks are no longer treated as legal blockers. This project is historical preservation and digital archaeology of a discontinued, 40-plus-year-old product line: ROM and system-disk images may be committed for development and testing under the repository's ROM and disk-image policy (main README) — checksum-verified, base64-wrapped, private to this repo, never publicly redistributed. Sourcing them from preservation archives (trs-80.com, the Internet Archive, emulator ROM collections) is a curation task, not an acceptance blocker.
+**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. Clean-room synthetic ROMs and disks are the portable alternative and are preferred whenever preserved fidelity is not needed.
 
 Synthetic ROM and system-disk reconstructions remain the preferred portable, redistributable alternative and a standing project goal; preserved originals are development references for validating historical fidelity under this policy.
 
@@ -114,19 +114,20 @@ the View menu already offers line-printer and cassette-aux sound panels.
 ## 5. Module architecture
 
 ```
-z80/            # CPU core package
-  z80.py  ops.py  tstates.py  run_tests
-trs80/
-  bus.py        # memory + I/O trap routing, components' tick
-  video.py  keyboard.py  cassette.py  floppy.py  printer.py
-  machine.py    # unit assembly, containing all break/reset hooks
+z80/core.py       # shared Z80 core
+machine/          # Model III/4 bus, video, keyboard, cassette, FDC, disk
+model1/           # Model I bus, machine, cassette, FDC, disk and video
+model2/           # Model II bus, machine, DMA, CTC, PIO, FDC and video
+media/            # shared CAS/WAV conversion layer
 ui/
   frontend.py     # Tk-free controller (boot, keys, tape, states)
   keymap.py  render.py
   tk_frontend.py  # Tk window
   curses_frontend.py  # terminal frontend
-cli.py          # boot, mount disk, convert WAV, disassemble
-tests/  assets/
+state.py          # strict JSON/base64 snapshots for all four machines
+tools/            # acceptance runners, media generators and external probes
+tests/  tests/golden/
+roms/  disks/      # preserved and clean-room development assets
 ```
 
 ## 6. Implementation stages

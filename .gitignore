@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# Decoded local copies of the base64 ROM artifacts are generated, not sources.
+roms/*.rom
+
+# Editor and temporary files.
+*.swp
+*.swo
+*.tmp

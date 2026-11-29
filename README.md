@@ -2,7 +2,29 @@
 
 From-scratch emulator of the Tandy TRS-80 family, in Python, targeting macOS and Linux. It supports the **Model III**, **Model I (1977)**, **Model II (1980)** and **Model 4 (1983)**, including Model III compatibility mode and native Model 4 mode.
 
-Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`); Model I in `docs/trs80-model-1/design-spec.md`; Model II in `docs/trs80-model-2/design-spec.md` (port/interrupt reference in `docs/trs80-model-2/port-tables.md`); Model 4 in `docs/trs80-model-4/design-spec.md` (port/bit reference in `docs/trs80-model-4/port-tables.md`).
+Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `docs/trs80-model-3/port-tables.md`, reference data in `docs/trs80-model-3/reference-data.md`); Model I in `docs/trs80-model-1/design-spec.md`; Model II in `docs/trs80-model-2/design-spec.md` (port/interrupt reference in `docs/trs80-model-2/port-tables.md`); Model 4 in `docs/trs80-model-4/design-spec.md` (port/bit reference in `docs/trs80-model-4/port-tables.md`). The concise matrix is `docs/STATUS.md`.
+
+## Quickstart
+
+Python 3.10 or newer is required. The emulator core and test suite are
+standard-library only; Tk is needed for `ui/tk_frontend.py`, and curses is
+available on macOS/Linux for `ui/curses_frontend.py`.
+
+```sh
+python3 -m ui.tk_frontend --model m3
+python3 -m ui.tk_frontend --model m1 --level level2
+python3 -m ui.tk_frontend --model m2
+python3 -m ui.tk_frontend --model m4 --fdc
+python3 -m ui.curses_frontend --model m3
+```
+
+Run directly from a checkout as above; no installation or third-party package
+is required. Optionally, `python3 -m pip install -e .` exposes `trs80-tk` and
+`trs80-curses` console scripts (use the `test` extra for pytest).
+
+Run the full gate with `python3 tools/run_all_tests.py`; see `tests/README.md`
+for pytest equivalence and optional external oracles. The same gate runs in
+GitHub Actions on every push and pull request.
 
 ## Status
 
@@ -16,8 +38,9 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   `OUT (C),0`; IM0/1/2 and NMI, with a two-stage EI-delay model; X/Y flag
   copying in the 8-bit ALU and rotates, plus WZ/MEMPTR-driven X/Y for
   `BIT n,(HL)`/`BIT n,(IX+d)`; R sticky bit 7.
-- `tests/test_z80_core.py` — smoke suite (all pass) plus regression
-  checks from the 2026-11-27 review and the Stage 4 `INI` boot-path fix.
+- `tests/test_z80_core.py` — pytest-collected smoke suite (all pass) plus
+  regression checks from the 2026-11-27 review and the Stage 4 `INI` boot-path
+  fix.
 
 **M4-1 (Model 4 compatibility boot): COMPLETE.**
 
@@ -75,15 +98,18 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   `TRSDOS READY`, and accepts `DIR`. The preserved-image path is opt-in via
   `MODEL2_TRSDOS_DISK`; the committed handoff ROM and synthetic disks are
   clean-room equivalents.
-- `MODEL2_TRSDOS_DISK=... python3 tests/test_model2_handoff.py` verifies the
-  preserved-image handoff; `python3 tests/test_model2.py`,
-  `tests/test_model2_fdc.py`, `test_model2_keyboard.py`, `test_model2_input.py`,
-  `test_model2_glyphs.py`, `test_model2_boot.py`, `test_model2_dma.py` and
-  `test_model2_frontend.py` cover the rest.
+- The preserved TRSDOS 2.0b image is intentionally **not committed**; the
+  opt-in `MODEL2_TRSDOS_DISK` test accepts a local copy with SHA-256
+  `c41e626f79acbb77e18a93a92407619d09f263bac8682cfbf365404c23f2dde6`.
+  The committed handoff ROM and synthetic disks are clean-room equivalents.
+  Verify with `MODEL2_TRSDOS_DISK=... python3 -m tests.test_model2_handoff`;
+  `python3 -m tests.test_model2`, `test_model2_fdc.py`, `test_model2_keyboard.py`,
+  `test_model2_input.py`, `test_model2_glyphs.py`, `test_model2_boot.py`,
+  `test_model2_dma.py` and `test_model2_frontend.py` cover the rest.
 - Model 12/16, Tandy 6000, hard disks, the graphics expansion board, banked
-  RAM beyond base, sound and cycle-exact timing are out of scope; Model II
-  cassette/CAS-WAV operations and save-state menus are unavailable in the
-  frontend.
+  RAM beyond base, sound and cycle-exact timing are out of scope. The Model II
+  has no cassette port, so cassette actions report unsupported; save states
+  are supported like the other machines.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 
@@ -124,10 +150,11 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   (c) '80 Tandy / READY`, exercises the QINLIN line editor echo, a `CLS`
   round-trip, and `PRINT 9` (full expression evaluation). All pass.
   `python3 -m tests.test_stage1_boot`
-- `tools/zex_runner.py` — ZEXDOC/ZEXALL harness (fake BDOS, flat 64 K),
-  with pickle checkpoints (`--save/--load`) so the multi-hour pure-Python
-  passes can be run in chunks. Suites are public domain; fetch
-  `zexdoc.com`/`zexall.com` from the `agn453/ZEXALL` GitHub repo.
+- `tools/zex_runner.py` — ZEXDOC/ZEXALL harness (fake BDOS, flat 64 K) with
+  strict JSON/base64 checkpoints (`--save/--load`) so the multi-hour
+  pure-Python passes can be run in chunks. It exits 0 only on an explicit
+  success marker and warm boot. The suites are GPL-2.0, not public domain;
+  fetch `zexdoc.com`/`zexall.com` from the `agn453/ZEXALL` GitHub repo.
 
 **Stage 3 (ROM BASIC regression): COMPLETE.**
 
@@ -299,12 +326,15 @@ and host-key coverage; external trs80gp timing cross-check complete.**
   (CAS → pulses → WAV → pulses → CAS byte-for-byte) plus four ROM-driven
   end-to-end checks: Model I Level I/II and Model III 500/1500 CSAVE → WAV →
   CLOAD → LIST. `python3 -m tests.test_stage5_media`
-- `state.py` — explicit versioned snapshots. CPU scalars use the ZEX
+- `state.py` — explicit versioned snapshots in a strict JSON/base64 document
+  with a fixed magic header. CPU scalars (including WZ/MEMPTR) use a key
   whitelist; machine clock, RAM/VRAM, keyboard, cassette, interrupt latches,
   MODSEL and idle FDC registers are included. The ROM is stored only as a
-  SHA-256 digest, disk media must be remounted, and an in-flight FDC command
-  is rejected. Both machines expose `save_state()` / `load_state()`, plus
-  `state.save_file()` / `state.load_file()`.
+  SHA-256 digest, mounted media is verified by content hash as well as path,
+  unknown fields and type tags are rejected, and in-flight FDC commands are
+  refused. All four machines expose `save_state()` / `load_state()`, plus
+  `state.save_file()` / `state.load_file()`. Loading never executes pickle
+  payloads (`tests/test_save_state_security.py`).
 - `machine/video.py` / `model1/video.py` — `screen_text_32()` renders the
   latched 32-column MODSEL view by doubling characters; `screen_text()` is
   deliberately unchanged so every earlier acceptance assertion still holds.
@@ -361,9 +391,12 @@ and host-key coverage; external trs80gp timing cross-check complete.**
   `python3 -m tests.test_model2_frontend`
   `python3 -m tests.test_curses_frontend`
 
-ROM sources and behavioural oracles are curated in
-`resources/trs80-model-1.md`; ROM hashes and provenance in
-`roms/README.md`.
+Documentation navigation: milestone matrix in `docs/STATUS.md`; ROM sources
+and behavioural oracles in `resources/`; ROM hashes and provenance in
+`roms/README.md`; synthetic and preserved disk inventories in
+`disks/README.md`; archived TRSDOS 1.3 conversion sources in
+`ia-trsdos13/README.md`; asset licensing/policy in `NOTICE`; and test commands
+in `tests/README.md`.
 
 ### Z80 core bugfixes of note
 
@@ -388,10 +421,13 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 
 ### Known issues / next
 
-- ZEXDOC/ZEXALL: **full clean pass**. Both suites reached `Tests complete`
-  and warm boot after 5,764,169,474 instructions with zero CRC `ERROR` lines;
-  `tools/zex_runner.py --save/--load` checkpoints make the long pure-Python
-  runs resumable.
+- ZEXDOC/ZEXALL: **historical full clean pass**. Both external suites reached
+  `Tests complete` and warm boot after 5,764,169,474 instructions with zero
+  CRC `ERROR` lines. The binaries are not committed (GPL-2.0), so this exact
+  count is an observed historical result rather than something the repository
+  can rerun by itself; `tools/zex_runner.py --save/--load` uses strict
+  JSON/base64 checkpoints for long runs and now fails loudly on any `ERROR` or
+  missing success marker.
 - R-register timing is settled: targeted trs80gp 2.5.8 readback probes show
   +1 per opcode-byte fetch, +2 for DD/FD/CB/ED-prefixed instructions and
   LDIR iterations. `tools/r_register_probe.py` reproduces the check, and
@@ -430,15 +466,16 @@ Tk is unavailable.
 
 ## ROM and disk-image policy
 
-The previous rule prohibiting storage of ROM and `.dsk` images in this
-repository is **deprecated**. ROM and disk images may now be committed and
-stored here. They are used **purely for the purposes of development** of this
-emulator (boot, regression and acceptance testing). Unless informed
-otherwise, all ROM and disk images in this repository are **presumed to be
-abandonware**. If you hold rights to an image and object to its presence,
-please open an issue and it will be removed promptly.
+The original rule prohibiting ROM and disk images in this repository is
+superseded, with one clear rule: preserved images may be committed here **only
+as checksummed development references** for boot, regression and acceptance
+testing. They are not covered by the MIT license for original source code, and
+this project makes no legal claim that they are freely redistributable.
+Unless informed otherwise, the maintainers treat these discontinued images as
+presumed abandonware for this limited use. Rights holders who object should
+open a repository issue; the file will be removed promptly.
 
-Synthetic ROM and system-disk reconstructions remain the preferred portable,
-redistributable alternative and a standing project goal. Preserved original
-images are development references for validating historical fidelity under
-this policy.
+Sources and hashes are pinned in `roms/README.md`, `disks/README.md`,
+`ia-trsdos13/README.md` and `NOTICE`. Clean-room synthetic ROMs and disks
+remain the preferred portable alternative; preserved originals are not needed
+to build or run the emulator.

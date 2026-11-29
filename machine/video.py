@@ -16,7 +16,8 @@ compression codes as spaces (the ROM blinks a graphics code at the cursor,
 and the Stage 1 tests expect a clean `READY\n>` prompt).  `graphics_rows()`
 exposes the exact 2x3 block pattern so Stage 3 can test all 64 graphics
 codes without changing that text view.  The 32-char (MODSEL) doubling and
-the pixel-accurate framebuffer remain Stage 5.
+pixel geometry helpers were added in Stage 5; `screen_text()` stays unchanged
+so earlier acceptance assertions keep their original meaning.
 """
 
 # Screen geometry (TRM p. 15-16).

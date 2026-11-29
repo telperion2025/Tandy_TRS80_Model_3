@@ -1,0 +1,47 @@
+NOTICE — provenance and third-party assets
+
+Original emulator source code, tests, tooling and prose in this repository are
+licensed under the MIT License (see LICENSE). The following categories of
+material are NOT covered by that license and are included only as development
+references for historical fidelity testing:
+
+1. Preserved ROM images (`roms/*.rom.b64`)
+   - Tandy Model I Level I / Level II, Model III Rev C, and Model 4 v1 ROMs.
+   - Sources, checksums and notes: `roms/README.md`.
+   - Clean-room alternatives: `model2/synthetic.py`, `machine/model4_synthetic.py`,
+     and the generated `*-synthetic.rom.b64` files.
+
+2. Preserved system disks (`disks/*.dmk`, `disks/*.dsk`)
+   - TRSDOS, LS-DOS, NEWDOS/80, DOSPLUS and CP/M system disks used to verify
+     boot, prompts and harmless commands such as `DIR`.
+   - Sources, SHA-256/MD5 checksums and regeneration commands: `disks/README.md`.
+   - Clean-room alternatives: `machine/minidos.py`, `machine/model4_synthetic.py`,
+     `tools/make_synthetic_disks.py` and `tools/make_synthetic_model4.py`.
+
+3. Archived Model III TRSDOS 1.3 source-format images (`ia-trsdos13/`)
+   - `.dmk`, `.imd` and `.img` extracts from a preserved TRSDOS 1.3 archive.
+   - The `.dmk` is byte-identical to `disks/trsdos-1.3-model3.dmk`.
+   - Hashes and notes: `ia-trsdos13/README.md`.
+
+4. External conformance/comparison tools and data
+   - ZEXDOC / ZEXALL are by Frank Cringle (derived from YY_corpus by Jan
+     Louwerffs), distributed as GPL-2.0 by the YAZE-AG project. They are NOT
+     bundled: `tools/zex_runner.py` fetches instructions only.
+   - trs80gp is used as an external behavioural oracle by optional probe and
+     trace tools. It is not bundled.
+   - `tests/golden/model1_timing.json` is a log generated from this
+     implementation, not third-party code.
+
+Policy for preserved images
+---------------------------
+
+Preserved ROM and disk images are development-only references. Unless informed
+otherwise, the maintainers treat these discontinued, 40-plus-year-old images
+as presumed abandonware for the limited purpose of boot and regression
+testing. This is a project policy, not a legal opinion or a grant of
+redistribution rights. Rights holders who object to any preserved file should
+open a repository issue; it will be removed promptly.
+
+Forks and redistributors should prefer the clean-room synthetic ROMs and disks
+when they do not need preserved-image fidelity. Do not assume that the MIT
+license for original code extends to any file listed above.

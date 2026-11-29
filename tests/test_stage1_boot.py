@@ -22,13 +22,13 @@ hold each key for 20 frames (~0.4 s at 2.0275 MHz / 50 Hz) and release for
 8, which is comfortably inside the window without triggering the ROM's
 auto-repeat path.
 
-Known-good as of this writing: boot, prompt flow, line echo, CLS.
-Known-broken (tracked for Stage 2, not asserted here): numeric expressions
-in statements, e.g. "PRINT 9" -> ?SN Error, which points at a remaining
-core bug in the FPA/eval path (DAA or an undocumented flag).  [S]
+Known-good: boot, prompt flow, line echo, CLS and numeric expressions such as
+`PRINT 9`. The historical `?SN Error` came from the CCF/DAA fixes recorded in
+the README; it is covered by `tests/test_z80_core.py` as well.  [S]
 
 Usage:
-    python3 -m tests.test_stage1_boot     (or: pytest tests/)
+    python3 -m tests.test_stage1_boot
+    python3 -m pytest -q tests
 """
 import os
 import sys

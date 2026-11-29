@@ -4,7 +4,8 @@ Extracted from the *TRS-80 Model II Technical Reference Manual* (Radio Shack,
 1980), Eric Smith's reconstructed boot ROM/disassembly set, the TRSDOS-II
 reference manual, and trs80gp's documented Model II behaviour. Confidence
 marks match `design-spec.md`: **[C]** confirmed, **[S]** stated/secondary,
-**[TBD]** open. Low eight address bits only are decoded; the upper byte of
+**[TBD]** historical open blocker (all v2 blockers are now closed). Low eight
+address bits only are decoded; the upper byte of
 the Z80 port word is ignored [C].
 
 ## 1. Memory map [C unless marked]
@@ -17,8 +18,8 @@ the Z80 port word is ignored [C].
 | `0xF800–0xFFFF` | 2K video RAM when `0xFF` D7 = 1; overlays the upper bank window. |
 
 Unmapped reads are assumed to return `0xFF` **[S]**; this is an emulation
-convention, not yet a manual quote. Banking beyond the base page is out of
-scope for emulator v1.
+convention, not yet a manual quote. Banking beyond the base page remains out
+of scope for both the original v1 baseline and the delivered v2 scope.
 
 Sources: TRM CPU module PDF p.30 (`ROMØCE*`/`ROM1CE*`), TRM video module
 (`MA0–MA10`, `F800–FFFF`), and Eric Smith's `m2.inc`/`M2_symbols.asm`.

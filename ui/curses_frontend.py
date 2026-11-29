@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Curses frontend for the Model I / III / 4 emulators.
+"""Curses frontend for the Model I / II / III / 4 emulators.
 
 This is a text-only companion to ``ui.tk_frontend.py``: all machine work
 still lives in :class:`ui.frontend.FrontendController`.  The terminal draws

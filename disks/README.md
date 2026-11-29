@@ -1,8 +1,10 @@
-# Synthetic boot disks
+# Boot disks: synthetic and preserved
 
-Lawful, clean-room boot media for Model III Stage 4 acceptance tests. These
-files contain **no TRSDOS, LDOS, NEWDOS, DOSPLUS, or proprietary boot-ROM
-bytes**. The boot program is assembled from source in `machine/minidos.py`.
+The `minidos-*` and `model4-synthetic` files are lawful, clean-room boot media
+for Model III/4 acceptance tests. They contain **no TRSDOS, LDOS, NEWDOS,
+DOSPLUS, or proprietary boot-ROM bytes**; the boot programs are assembled from
+source in `machine/minidos.py` and `machine/model4_synthetic.py`. The preserved
+images lower in this file are development-only references under `NOTICE`.
 
 | File | Container | Density | Bootable via the real Rev C ROM |
 | --- | --- | --- | --- |
@@ -10,9 +12,10 @@ bytes**. The boot program is assembled from source in `machine/minidos.py`.
 | `minidos-dmk.dsk` | DMK (raw track blocks) | MFM / double | Yes |
 | `model4-synthetic.dsk` | JV3 (2901 header block) | MFM / double | Yes, or with the synthetic Model 4 ROM |
 
-Both files use the generic `.dsk` extension on purpose. `machine.disk.load_image`
-identifies the container from the bytes, not the filename. Both put the same
-256-byte `MINIDOS` boot sector in track 0, sector 1; the ROM selects drive 0
+All three files use the generic `.dsk` extension on purpose.
+`machine.disk.load_image` identifies the container from the bytes, not the
+filename. The two Model III images put the same 256-byte `MINIDOS` boot sector
+in track 0, sector 1; the ROM selects drive 0
 in MFM (`OUT (0xF4),0x81`), restores, waits for index pulses, copies the
 sector to `0x4300` with `INI`, and jumps to it. The boot program prints a
 banner, prompts, and answers `DIR`.
@@ -46,14 +49,14 @@ print(m.video.screen_text())
 `tests/test_stage4_floppy.py::test_committed_synthetic_boot_disks` boots both
 committed files and checks the banner and `DIR` response.
 
-## Proprietary disk images
+## Preserved system disk images
 
-The previous rule against committing proprietary system disk images is
-deprecated. TRSDOS / LDOS / NEWDOS / DOSPLUS images may be committed to
-`disks/` purely for the purposes of development and testing; unless informed
-otherwise they are presumed to be abandonware (see the ROM and disk-image
-policy in the main README). The `minidos-*` files above remain clean-room
-synthetic media.
+TRSDOS / LDOS / NEWDOS / DOSPLUS / CP/M images in `disks/` are committed only
+as checksummed development references for boot and regression testing. They
+are not covered by the MIT license for original source code and are not
+offered for redistribution; see `NOTICE` and the main README for the single
+repository policy and the takedown contact. The `minidos-*` files above remain
+clean-room synthetic media.
 
 ### Preserved Model 4 system disks
 
@@ -100,5 +103,14 @@ prompt and exercises `DIR`.
 | `newdos80-2.0-model3.dmk` | `902fbbc2795ee1953d818fbf7b962d0176b0b0acef87479ed98820279376dc9f` | `6ae81e202849056bd499b84eddd3b7ff` | cpmarchives NEWDOS/80 2.0 archive, inner `ND80-M3.DSK` (DMK container); ZIP SHA-256 `29414c40856ab925ad5bf8fe729bc52edaf6fae831f511986b86514adaf67e76` |
 | `dosplus-3.5-model3.dmk` | `93c5af2841fae5b9c3bc612a5528691a4fc396b5a3d8cd9d1ee842f1dc1fa336` | `549d1850e63bf13f940680b2672c0114` | trs-80.com `dsp3350n.zip`, “Best Image”; ZIP SHA-256 `1f0c26b6a0e5a2a3ff2906689a9b7b61ee64520bb0eb287a341bde0b558451a7` |
 
+### Preserved Model II system disk (not committed)
+
+`tests/test_model2_handoff.py` can boot a local TRSDOS 2.0b DMK through the
+Model II BIOS handoff when `MODEL2_TRSDOS_DISK` is set. The validated copy has
+SHA-256 `c41e626f79acbb77e18a93a92407619d09f263bac8682cfbf365404c23f2dde6`;
+it is deliberately **not** stored here. The committed
+`roms/model2-handoff.rom.b64` and synthetic disks are clean-room equivalents,
+so the default suite remains self-contained.
+
 All preserved images in these tables are development references only, under
-the repository ROM and disk-image policy in the main README.
+the single repository policy in `NOTICE` and the main README.

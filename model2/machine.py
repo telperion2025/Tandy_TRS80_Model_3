@@ -1,11 +1,11 @@
-"""TRS-80 Model II machine skeleton.
+"""TRS-80 Model II machine.
 
 The Model II is a NEW machine, not a Model I upgrade: port I/O, a boot strap
-plus BIOS-on-disk, and bankable video RAM.  This Stage M2-1 module wires the
-shared Z80 core to an independent port-mapped bus and provides the same
-stepping/run-loop shape as the other family members.  Interrupt sources and
-keyboard decoding remain [TBD] and are deliberately absent here rather than
-guessed.  [C/S per docs/trs80-model-2/design-spec.md]
+plus BIOS-on-disk, and bankable video RAM.  This module wires the shared Z80
+core to an independent port-mapped bus with DMA/CTC interrupt sources, serial
+keyboard translation and the same stepping/run-loop shape as the other family
+members.  Timing is functional rather than cycle-exact.  [C/S per
+docs/trs80-model-2/design-spec.md]
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from model2.spec import (                # noqa: E402
 
 
 class Model2:
-    """Bootable-shape TRS-80 Model II machine (Stage M2-1 skeleton)."""
+    """Bootable TRS-80 Model II machine for the scoped v2 acceptance."""
 
     cpu_hz = CPU_HZ
     frame_hz = FRAME_HZ
@@ -42,7 +42,7 @@ class Model2:
         self.video = Video(self.bus)
         self.cpu = Z80(self.bus)
         # Power-on defaults.  The real BIOS will set its own stack; the top of
-        # implemented RAM is a safe placeholder for the skeleton.  [S]
+        # implemented RAM is a safe placeholder until then.  [S]
         self.cpu.pc = 0x0000
         self.cpu.sp = ram_size - 1
         self._t = 0                      # T-states since power-on
@@ -76,7 +76,7 @@ class Model2:
 
     def step(self) -> int:
         """Execute one Z80 instruction; return the T-states consumed."""
-        # CTC/SIO are not implemented; DMA and FDC are now real level sources.
+        # CTC/DMA and FDC PIO are the implemented daisy-chain level sources.
         self.cpu.int_line = self._int_pending()
         # The Z80 samples NMI on a rising edge.  The video card holds the line
         # until port 0xFE is read, so only the latch's enabled transition may
@@ -118,10 +118,7 @@ class Model2:
 
 
 def load_rom(path: str) -> bytes:
-    """Load a boot strap; accepts raw binary or the repo's base64 form.
-
-    No length check yet: the exact strap size is still [TBD] in Stage M2-0.
-    """
+    """Load a 2K boot strap; accepts raw binary or the repo's base64 form."""
     with open(path, 'rb') as fh:
         data = fh.read()
     if str(path).lower().endswith('.b64'):

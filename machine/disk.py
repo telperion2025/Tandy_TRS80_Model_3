@@ -6,7 +6,8 @@ curated in ``resources/trs80-model-3.md``).  JV1 and DMK share the Model I
 implementations in :mod:`model1.disk`; JV3 is added here because it is the
 native Model III/4 container and carries density, side and DAM per sector.
 
-No proprietary DOS media is shipped: tests construct small synthetic disks.
+Tests can mount either small synthetic disks or checksummed preserved images;
+see `disks/README.md` and `NOTICE` for provenance and policy.
 """
 from dataclasses import dataclass
 import os

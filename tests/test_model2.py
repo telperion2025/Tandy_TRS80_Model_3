@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage M2-1 acceptance: Model II skeleton, bus law and scheduler.
+"""Model II acceptance: bus law, scheduler and core wiring.
 
 This suite is additive and does not shim or alter the Model I/III/4 suites.
 Usage:
@@ -114,7 +114,7 @@ def test_step_and_scheduler():
 
 
 def test_video_shape():
-    print("Model II video skeleton:")
+    print("Model II video state:")
     m = Model2(b'')
     base = m.video.display_origin
     m.bus.vram[base] = ord('A')

@@ -3,8 +3,8 @@
 The Model II is independent of ``machine.model3.Model3Bus``.  Its boot ROM is
 a 2K strap decoded across `0x0000–0x0FFF` while port `0xF9` D0 is set, and its
 2K VRAM overlays `0xF800–0xFFFF` while port `0xFF` D7 is set.  Upper 32K RAM
-banking exists on the hardware but is deferred to v2; the base 64K array is
-kept visible so the skeleton runs real instructions.  [C per port-tables.md]
+banking exists on the hardware but is out of scope here; the base 64K array
+is kept visible so real boot code runs.  [C per port-tables.md]
 """
 from __future__ import annotations
 
@@ -139,7 +139,7 @@ class Z80PIOA:
 
 
 class Model2Bus(Bus):
-    """Machine-facing bus for Stage M2-1/M2-2.
+    """Machine-facing bus for the delivered M2 v2 scope.
 
     Unmapped memory reads return 0xFF [S], writes into the boot ROM window are
     ignored, and unmapped ports float high (0xFF).  Port writes are latched in

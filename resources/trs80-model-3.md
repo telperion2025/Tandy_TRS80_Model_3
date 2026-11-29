@@ -39,10 +39,13 @@ A polite link-catalog crawl of www.trs-80.com (Ira Goldklang's TRS-80 Revived Si
 ## Z80 core validation
 
 - ZEXDOC/ZEXALL instruction exercisers (classic Z80 diagnostics).
-- Undocumented-behaviour test suites (X/Y flags, CB/ED edge cases) as used by other emulator cores [TBD: pick a specific suite].
+- Undocumented behaviour is covered by ZEXDOC/ZEXALL plus targeted X/Y, R,
+  BIT and INI/OUTI regressions in `tests/test_z80_core.py` and the external
+  trs80gp probes in `tools/`; no further suite is pending.
 
-## Priority order for the open design-spec blockers
+## Design-spec blockers (closed)
 
-1. Technical Reference Manual (1981) — I/O ports 0xF0/0xF1/0xFE/0xFF, interrupt latch, keyboard/BREAK detail.
-2. ROM disassembly hub — bootstrap and cassette driver entry points.
-3. Diagnostic ROM — machine bring-up once Stages 1–2 land.
+The original blockers are documented in
+`docs/trs80-model-3/reference-data.md`: TRM I/O ports, interrupt latch and
+keyboard detail, ROM disassembly entry points, and cassette timing. Stage 0–6
+acceptance and the preserved-DOS suites close the remaining list.

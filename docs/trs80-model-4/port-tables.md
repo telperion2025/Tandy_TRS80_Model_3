@@ -9,8 +9,10 @@ mirror. This file closes the `[TBD]` blockers in
 
 Confidence and conflict marks follow the house style: **[C]** confirmed by
 the manual or cross-checked emulation behaviour, **[S]** strong inference,
-**[TBD]** still open. Where the manual contradicts itself, the contradiction
-is recorded rather than silently smoothed over.
+**[TBD]** historical marker retained only where a manual conflict remains
+unresolved. All blockers relevant to the delivered M4 acceptance are closed.
+Where the manual contradicts itself, the contradiction is recorded rather than
+silently smoothed over.
 
 ## Port map (manual PDF pp. 7–9; Hardware 3–5)
 

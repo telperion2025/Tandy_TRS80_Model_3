@@ -20,7 +20,7 @@ Confidence marks per house style: **[C]** confirmed against sources,
 **[S]** stated in sources, re-verify against the Service Manual /
 Technical Reference during implementation, **[TBD]** open blocker.
 
-**ROM and disk-image policy (2026-11-29):** ROM dumps and proprietary system disks are no longer treated as legal blockers. This project is historical preservation and digital archaeology of a discontinued, 40-plus-year-old product line: ROM and system-disk images may be committed for development and testing under the repository's ROM and disk-image policy (main README) — checksum-verified, base64-wrapped, private to this repo, never publicly redistributed. Sourcing them from preservation archives (trs-80.com, the Internet Archive, emulator ROM collections) is a curation task, not an acceptance blocker.
+**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. Clean-room synthetic ROMs and disks are the portable alternative and are preferred whenever preserved fidelity is not needed.
 
 Primary sources/oracles to curate in Stage M2-0: the Model II Service
 Manual / Technical Reference (archive.org), Ira Goldklang's TRS-80 Revived

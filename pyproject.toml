@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trs80-family-emulator"
+version = "0.1.0"
+description = "TRS-80 Model I / II / III / 4 emulator with a shared frontend"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [
+  {name = "TRS-80 Family Emulator contributors"},
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+trs80-tk = "ui.tk_frontend:main"
+trs80-curses = "ui.curses_frontend:main"
+
+[tool.setuptools]
+py-modules = ["state"]
+
+[tool.setuptools.packages.find]
+include = ["machine*", "media*", "model1*", "model2*", "ui*", "z80*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

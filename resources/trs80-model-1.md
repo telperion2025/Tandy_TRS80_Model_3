@@ -4,9 +4,9 @@ Source collection for the Model I extension of the from-scratch TRS-80 emulator.
 
 ## Hardware documentation
 
-- **Model I Technical Reference Manual (Level II, Radio Shack, 1979-1982 editions)** — the original hardware reference; memory map, keyboard matrix, cassette and expansion-interface detail. Scans circulate on archive.org and the trs-80.com documentation hub: ([trs-80.com docs hub](https://www.trs-80.com/sub-publications-manuals-technical.htm)) [TBD: pin the exact archive.org scan we end up citing].
-- **Sams Computerfacts TRS-80 Model I** — schematic folds with signal-level detail (useful for the interrupt latch polarity and video shift-register path): ([archive.org search](https://archive.org/search?query=howard+sams+computerfacts+trs-80+model+I)) [TBD: exact item].
-- **Model I Service Manual (Radio Shack)** — board layouts and troubleshooting flowcharts: ([archive.org search](https://archive.org/search?query=trs-80+model+I+service+manual+radio+shack)) [TBD: exact item].
+- **Model I Technical Reference Manual (Level II, Radio Shack, 1979-1982 editions)** — the original hardware reference; memory map, keyboard matrix, cassette and expansion-interface detail. Scans circulate on archive.org and the trs-80.com documentation hub: ([trs-80.com docs hub](https://www.trs-80.com/sub-publications-manuals-technical.htm)). The exact scan is not pinned; behavioural details used here were settled against xtrs/trs80gp and the real ROMs.
+- **Sams Computerfacts TRS-80 Model I** — schematic folds with signal-level detail (useful for the interrupt latch polarity and video shift-register path): ([archive.org search](https://archive.org/search?query=howard+sams+computerfacts+trs-80+model+I)). Exact item unpinned; not required for current acceptance.
+- **Model I Service Manual (Radio Shack)** — board layouts and troubleshooting flowcharts: ([archive.org search](https://archive.org/search?query=trs-80+model+I+service+manual+radio+shack)). Exact item unpinned; not required for current acceptance.
 
 ## Source code oracles
 
@@ -25,10 +25,13 @@ Source collection for the Model I extension of the from-scratch TRS-80 emulator.
   editor/assembler tape layouts: ([trs-80.com](https://www.trs-80.com/sub-tips-file-formats.htm)).
 - **trs-80.com ROM hub** — ROM versions and checksums for the Model I: ([trs-80.com](https://www.trs-80.com/main-internal-rom-related.htm)).
 
-## Priority order for open design-spec blockers
+## Design-spec blockers (closed)
 
-1. Technical Reference Manual — confirm empty-socket reads (we take 0xFF per xtrs) and the exact 14.31818 MHz crystal division.
-2. Cassette containers — DONE in Stage 5 (`media/cassette_media.py`); 250/500/1500-baud CAS/WAV round trips and real-ROM CLOAD from WAV are covered by `tests/test_stage5_media.py`.
+1. Empty-socket reads use 0xFF per xtrs; the crystal division remains a
+   documented [S] derivation while the 1.774080 MHz clock itself is [C].
+2. Cassette containers are implemented in Stage 5 (`media/cassette_media.py`);
+   250/500/1500-baud CAS/WAV round trips and real-ROM CLOAD from WAV are
+   covered by `tests/test_stage5_media.py`.
 
 Settled 2026-11-27: 0xC0-0xFF video aliasing (another copy of 0x80-0xBF, per xtrs `trs_screen_write_char`); BREAK as plain matrix key (6, bit 2), no NMI; 0x37E4 = cassette unit select (bit 0 = unit 2, per xtrs `trs_cassette_select`); the full cassette port 0xFF law (per xtrs `trs_io.c` + the Level II ROM source MDL1LEV2.Z80 — CTPULS/CASOUT/CWRTON/CSAVE/CTBIT/CLOAD, verified with a CSAVE→CLOAD round trip in this emulator).
 

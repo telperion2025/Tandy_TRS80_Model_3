@@ -18,9 +18,10 @@ boot validation reference; no aftermarket ROM is required. The Model 4P
 the one functional 4P difference that matters: **no cassette port**
 (cassette-aux audio routes to the internal speaker in Model III mode) [C].
 
-**ROM and disk-image policy (2026-11-29):** ROM dumps and proprietary system disks are no longer treated as legal blockers. This project is historical preservation and digital archaeology of a discontinued, 40-plus-year-old product line: ROM and system-disk images may be committed for development and testing under the repository's ROM and disk-image policy (main README) — checksum-verified, base64-wrapped, private to this repo, never publicly redistributed. Sourcing them from preservation archives (trs-80.com, the Internet Archive, emulator ROM collections) is a curation task, not an acceptance blocker.
+**ROM and disk-image policy:** Preserved ROM dumps and system disks may be committed only as checksummed development references for boot and regression testing. They are not covered by the MIT license for original source code and are not offered for redistribution; the single repository rule, provenance tables and takedown contact are in `NOTICE`, the main README, `roms/README.md` and `disks/README.md`. Clean-room synthetic ROMs and disks are the portable alternative and are preferred whenever preserved fidelity is not needed.
 
-Confidence marks per house style: **[C]** / **[S]** / **[TBD]**. The
+Confidence marks per house style: **[C]** / **[S]** / **[TBD]** (the last is
+retained only for unresolved manual conflicts outside delivered scope). The
 behavioural oracle for the whole model is the **TRS-80 Model 4/4P Technical
 Reference Manual** (Tandy cat. 26-2119, PDF mirrored at
 dunfield.classiccmp.org and vintagecomputer.net), plus xtrs and trs80gp as
@@ -49,8 +50,9 @@ emulation cross-checks.
   `0xEC` carries FAST/DISWAIT/ALTSET/MODSEL instead [C]. See
   `docs/trs80-model-4/port-tables.md`.
 - Keyboard: memory-mapped **same `0x3800–0x3BFF` matrix as the Model III**,
-  extended (extra keys incl. F1/F2 function keys and a bigger layout;
-  full deltas [TBD vs TRM]) [C/S].
+  extended with extra keys including F1/F2 and a larger layout; the
+  complete key-by-key delta against the Model III matrix is not needed for
+  the delivered acceptance [C/S].
 - FDC: **FD1793 on original PAL boards, WD1773 on gate-array/4D boards**
   (software-compatible command set; step/settle and Ready/precomp differ)
   [C/S]. Port assignment is `0xF0–0xF3` plus drive select at `0xF4`, exactly
@@ -87,10 +89,10 @@ page-0/page-1 order at `0xF800`.
 - **CPU**: `z80/core.py` unchanged; `machine/model4.py` keeps the 2.0275 MHz
   compatibility budget for M4-1 and holds the 4 MHz/FAST constants for M4-2.
 - **Machine**: `model4/` (or `machine/model4.py`) wrapping the Model III
-  bus with the map register, 80×24 video page set and WD1770 FDC.
+  bus with the map register, 80×24 video page set and WD1773 FDC.
 - **Video**: extend the Model III cell renderer to 80×24 with two VRAM
   pages; the MODSEL 32-column latch logic is reused as-is in III mode.
-- **FDC**: WD1770 personality beside WD1793/WD1771 (command set overlaps;
+- **FDC**: WD1773 personality beside WD1793/WD1771 (command set overlaps;
   index-gap and precompensation behaviours differ [S]).
 - **Frontend**: `ui/tk_frontend.py --model m4` reuses the Model III draw
   path with the 80-column geometry.
@@ -102,8 +104,9 @@ page-0/page-1 order at `0xF800`.
    `roms/model4.rom.b64`; preserved boot disks are
    `disks/trsdos-6.02.01-ar-set1.dmk`,
    `disks/lsdos-6.03.01-1h-set1.dmk` and
-   `disks/cpm-plus-3.0-model4-1.dmk`. Synthetic equivalents remain the
-   preferred redistributable alternative and a standing goal.
+   `disks/cpm-plus-3.0-model4-1.dmk`. Synthetic equivalents are implemented
+   in `machine/model4_synthetic.py` and remain the preferred portable
+   alternative.
 2. **M4-1 — Model III-compat boot (COMPLETE)**: `machine/model4.py`
    implements the map register + ROM banking, the real 14K ROM boots to
    BASIC `READY` in 64×16 mode, and the **entire unchanged Model III Stage

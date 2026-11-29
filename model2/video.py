@@ -96,7 +96,7 @@ class Video:
         return '\n'.join(line[:40] for line in self.screen_text().splitlines())
 
     def screen_text_32(self) -> str:
-        """Backward-compatible alias for the original skeleton helper."""
+        """Backward-compatible alias for the original row-text helper."""
         return self.screen_text_40()
 
     def reverse_mask(self) -> list[list[bool]]:
