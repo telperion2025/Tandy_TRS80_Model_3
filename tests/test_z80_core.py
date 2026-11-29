@@ -559,6 +559,26 @@ check("R FD prefix", r_readback([0xFD, 0x00] * 3), 8)
 check("R CB prefix", r_readback([0xCB, 0x00] * 3), 8)
 check("R ED prefix", r_readback([0xED, 0x00] * 3), 8)
 check("R DDCB prefix", r_readback([0xDD, 0xCB, 0x00, 0x00] * 3), 8)
+
+# HALT dwell and interrupt acceptance are separate R paths: neither fetches
+# a normal opcode, but both perform the M1 refresh cycle(s).  The core models
+# one increment per HALT dwell and two per maskable/NMI acceptance.
+c = Z80(); c.r = 0; load(c, 0x8000, [0x76])
+c.step()
+check("R HALT opcode fetch", c.r, 1)
+c.step()
+check("R HALT dwell", c.r, 2)
+
+c = Z80(); c.r = 0; c.sp = 0x9000; c.iff1 = True; c.im = 1
+load(c, 0x8000, [0x00]); c.int_line = True
+c.step()
+check("R INT acceptance", c.r, 2)
+
+c = Z80(); c.r = 0; c.sp = 0x9000
+load(c, 0x8000, [0x00]); c.nmi_line = True
+c.step()
+check("R NMI acceptance", c.r, 2)
+
 check("R LDIR repeats",
       r_readback([0xED, 0xB0],
                  [0x01, 0x03, 0x00, 0x21, 0x00, 0x90, 0x11, 0x00, 0xA0]),

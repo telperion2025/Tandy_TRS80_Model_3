@@ -96,7 +96,8 @@ pops BC, and exits with F in BC via the port 0x47 hook. All 64 cases match:
 The bus trace validates instruction timing for the real Level II ROM boot and
 the `PRINT 9` path: there is no cycle drift against trs80gp in that path.
 
-Model III video wait states are untouched by these Model I traces and remain
-a flat `+6` T penalty. The R-readback probe does not exercise HALT dwell or
-interrupt acceptance, so those two special increment paths are unchanged
-rather than newly certified.
+Model III video wait states are untouched by these Model I traces; they are
+now cycle-driven in the Model III bus and tested by `tests/test_video_timing.py`.
+HALT dwell and interrupt/NMI acceptance are now covered by targeted R
+increment regressions in `tests/test_z80_core.py`; they are locally certified
+though not re-run against a trs80gp readback probe.
