@@ -115,8 +115,10 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 2. **M2-1 — bus + boot**: port I/O, boot ROM, synthetic clean-room boot
    sector on a mixed-density 8" image (the MINIDOS method, adapted to
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
-3. **M2-2 — video/keyboard**: 80×24 render, box-drawing glyphs, keyboard
-   scan protocol, Tk frontend entry `--model m2`.
+3. **M2-2 — video/keyboard/FDC**: 80×24 render and keyboard state skeleton
+   are in place; WD1791 wiring and mixed FM/MFM DMK media are implemented in
+   `model2/fdc.py` and `model2/disk.py`. Still open: real keyboard code map,
+   clean-room font table and Tk `--model m2` frontend entry.
 4. **M2-3 — DOS acceptance**: TRSDOS II 4.x / CP/M boot from the preserved
    system-disk images (the synthetic clean-room sector remains a Stage M2-1
    intermediate check, not the ceiling).

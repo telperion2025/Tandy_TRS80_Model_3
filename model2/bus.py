@@ -10,14 +10,17 @@ from __future__ import annotations
 
 from z80.core import Bus
 
+from .fdc import WD1791
 from .spec import (
-    ADDRESS_SPACE, PORT_KEYBOARD_CRTC, PORT_RTC_CLEAR,
-    PORT_ROM_ENABLE, PORT_STATUS_BANK, ROM_WINDOW, VRAM_BASE, VRAM_SIZE,
+    ADDRESS_SPACE, PORT_FDC_COMMAND, PORT_FDC_DATA, PORT_FDC_DRIVE,
+    PORT_FDC_SECTOR, PORT_FDC_STATUS, PORT_FDC_TRACK, PORT_KEYBOARD_CRTC,
+    PORT_RTC_CLEAR, PORT_ROM_ENABLE, PORT_STATUS_BANK, ROM_WINDOW,
+    VRAM_BASE, VRAM_SIZE,
 )
 
 
 class Model2Bus(Bus):
-    """Minimal machine-facing bus for Stage M2-1.
+    """Machine-facing bus for Stage M2-1/M2-2.
 
     Unmapped memory reads return 0xFF [S], writes into the boot ROM window are
     ignored, and unmapped ports float high (0xFF).  Port writes are latched in
@@ -31,6 +34,9 @@ class Model2Bus(Bus):
         self.vram = bytearray(VRAM_SIZE)
         self.ports: dict[int, int] = {}
         self.keyboard = None
+        self.fdc: WD1791 | None = None
+        self.fdc_irq = False
+        self.motor_timeout = False
 
         # Reset latches.  The ROM is enabled by hardware reset [C]; the other
         # defaults are conservative skeleton values, not asserted reset states.
@@ -72,6 +78,29 @@ class Model2Bus(Bus):
         if addr < len(self.ram):
             self.ram[addr] = value
 
+    # --------------------------------------------------------------- wiring
+    def attach_fdc(self) -> WD1791:
+        """Install the optional WD1791; a bare machine stays diskless."""
+        if self.fdc is None:
+            self.fdc = WD1791(self)
+        return self.fdc
+
+    def mount_disk(self, drive: int, image) -> None:
+        """Mount a :class:`model2.disk` image, installing the FDC if needed."""
+        self.attach_fdc().attach(drive, image)
+
+    def fdc_intrq(self) -> None:
+        """Called by the WD1791 on a low-to-high INTRQ edge."""
+        self.fdc_irq = True
+
+    def fdc_motor_timeout(self) -> None:
+        self.motor_timeout = True
+
+    def tick(self, tstates: int) -> None:
+        """Advance optional disk hardware by the instruction's T-states."""
+        if self.fdc is not None:
+            self.fdc.tick(tstates)
+
     # --------------------------------------------------------------- ports
     def port_in(self, port: int) -> int:
         port &= 0xFFFF
@@ -81,6 +110,16 @@ class Model2Bus(Bus):
         if port == PORT_RTC_CLEAR:
             self.rtc_pending = False      # [C] read clears RTC interrupt
             return 0xFF
+        if port == PORT_FDC_STATUS:
+            # E0 PIO/FDC status.  Printer bits default to inactive; D0 follows
+            # WD1791 INTRQ.  [C per TRM FDC board]
+            return 0x30 | (0x01 if self.fdc_irq else 0)
+        if PORT_FDC_COMMAND <= port <= PORT_FDC_DATA:
+            if self.fdc is None:
+                return 0xFF
+            value = self.fdc.read(port - PORT_FDC_COMMAND)
+            self.fdc_irq = self.fdc.intrq
+            return value
         if port == PORT_STATUS_BANK:
             status = 0
             if self.keyboard_irq:
@@ -100,13 +139,15 @@ class Model2Bus(Bus):
         self.ports[port] = value
         if port == PORT_ROM_ENABLE:
             self.rom_enabled = bool(value & 0x01)
+        elif port == PORT_FDC_DRIVE:
+            if self.fdc is not None:
+                self.fdc.select(value)
+        elif PORT_FDC_COMMAND <= port <= PORT_FDC_DATA:
+            if self.fdc is not None:
+                self.fdc.write(port - PORT_FDC_COMMAND, value)
         elif port == PORT_STATUS_BANK:
             self.vram_enabled = bool(value & 0x80)
             self.video_on = not bool(value & 0x40)
             self.rtc_enabled = bool(value & 0x20)
             self.columns_80 = not bool(value & 0x10)
             self.bank = value & 0x0F     # stored only; paging is v2 [C]
-
-    def tick(self, tstates: int) -> None:
-        """Placeholder for future FDC/DMA/PIC devices; no side effects yet."""
-        return None

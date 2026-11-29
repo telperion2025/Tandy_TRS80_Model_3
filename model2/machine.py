@@ -29,8 +29,11 @@ class Model2:
     cpu_hz = CPU_HZ
     frame_hz = FRAME_HZ
 
-    def __init__(self, rom: bytes, ram_size: int = ADDRESS_SPACE) -> None:
+    def __init__(self, rom: bytes, ram_size: int = ADDRESS_SPACE,
+                 fdc: bool = False) -> None:
         self.bus = Model2Bus(rom, ram_size)
+        if fdc:
+            self.bus.attach_fdc()
         self.keyboard = Keyboard()
         self.bus.keyboard = self.keyboard
         self.video = Video(self.bus)
@@ -41,9 +44,23 @@ class Model2:
         self.cpu.sp = ram_size - 1
         self._t = 0                      # T-states since power-on
 
+    # --------------------------------------------------------- disk wiring
+    def attach_fdc(self):
+        """Fit the optional WD1791; a bare Model2 stays diskless."""
+        return self.bus.attach_fdc()
+
+    def mount_disk(self, drive: int, image) -> None:
+        """Mount a :class:`model2.disk` image (installs the FDC if needed)."""
+        self.bus.mount_disk(drive, image)
+
     # ------------------------------------------------------------ stepping
     def step(self) -> int:
         """Execute one Z80 instruction; return the T-states consumed."""
+        # Functional IM2 placeholder: the real daisy chain is out of v1 scope,
+        # but level sources still need to reach the CPU INT line.
+        self.cpu.int_line = bool(self.bus.fdc_irq or self.bus.keyboard_irq or
+                                 (self.bus.rtc_pending and
+                                  self.bus.rtc_enabled))
         self.bus.t = self._t
         ts = self.cpu.step()
         self._t += ts
