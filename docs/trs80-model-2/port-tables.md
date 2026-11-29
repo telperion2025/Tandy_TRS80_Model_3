@@ -108,6 +108,16 @@ Source: TRM FDC/printer board, port table and WD1791 register description;
 `0xFF` read bits: D7 keyboard IRQ, D6 video disabled, D5 RTC enable,
 D4 80/40; D3–D0 are undefined/not readable.
 
+The character generator has 128 glyphs addressed by the low seven bits of a
+VRAM byte; bit 7 is a per-cell reverse-video flag [C per TRM video module
+p.82]. MAME's Model II renderer uses the same split
+(`address = ((code & 0x7f) << 4) | (ra & 0x0f)`, `drevid = BIT(code, 7)`).
+Codes `0x00–0x1E` are the forms-drawing characters and `0x1F` is an arrow;
+`0x80–0x9F` are their reverse-video mirrors, not a separate graphics font.
+The old "no reverse video" claim is therefore rejected. `model2/video.py`
+renders these glyphs with a clean-room Unicode table; no character ROM binary
+is stored in the repository.
+
 The keyboard is an intelligent serial device: an 8021 in the keyboard
 converts closures to 8-bit codes and clocks them into a shift register on
 the video card. Host input injects those codes into `0xFC` and asserts
@@ -164,8 +174,10 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 - [x] Full keyboard SHIFT/CAPS/CONTROL code table. All four translation
       tables are implemented in `model2/keyboard.py`, anchored by the
       confirmed `0xC1` CAPS-A, `0xB1` CAPS-1 and `0xA1` CONTROL-1 rows.
-- [ ] Character-generator glyph table for codes 128–158. D7 reverse-video is
-      resolved [C] and exposed by `model2.video.reverse_mask()`.
+- [x] Character-generator semantics. D7 is reverse video [C]; the low seven
+      bits address 128 glyphs, with forms-drawing codes at `0x00–0x1E` and an
+      arrow at `0x1F`. `0x80–0x9F` are reverse-video mirrors, implemented by
+      the clean-room Unicode table in `model2/video.py`.
 - [ ] Exact DMK/IMD density/length flags for mixed-density track 0.
 - [ ] Reset values for `0xFF` video/bank latch.
 - [ ] Fine interrupt/timing behaviour against trs80gp traces.

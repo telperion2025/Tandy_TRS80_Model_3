@@ -63,7 +63,7 @@ def test_video_attributes():
     check("ASCII glyph decodes", decode_cell_m2('A'.encode()[0]) == 'A')
     check("D7 is reverse video, not glyph data", is_reverse(0xC1))
     check("plain A is not reverse", not is_reverse(0x41))
-    check("box range remains a placeholder", decode_cell_m2(128) == '#')
+    check("high-bit form mirrors low glyph", decode_cell_m2(128) == '┏')
 
     m = Model2(b'')
     m.bus.port_out(PORT_STATUS_BANK, 0x80)     # map VRAM, 80 columns

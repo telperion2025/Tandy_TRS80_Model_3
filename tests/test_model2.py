@@ -105,14 +105,14 @@ def test_video_shape():
     m = Model2(b'')
     m.bus.vram[0] = ord('A')
     m.bus.vram[80 + 79] = ord('Z')
-    m.bus.vram[81] = 150                 # box-drawing code 128..158
+    m.bus.vram[81] = 150                 # reverse-video forms glyph 0x16
     text = m.video.screen_text()
     rows = text.split('\n')
     check("24 rows", len(rows) == 24, str(len(rows)))
     check("80 columns per row", all(len(row) == 80 for row in rows))
     check("top-left cell decodes", rows[0][0] == 'A')
     check("row 1 last column decodes", rows[1][79] == 'Z')
-    check("box code has a placeholder", rows[1][1] == '#')
+    check("forms code decodes to its glyph", rows[1][1] == '━')
     check("40-column view is half-width",
           all(len(row) == 40 for row in m.video.screen_text_32().split('\n')))
 

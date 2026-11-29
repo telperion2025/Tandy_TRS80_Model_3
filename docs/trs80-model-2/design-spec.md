@@ -45,9 +45,11 @@ the Model II and is the behavioural oracle for timing/boot behaviour.
   mode), lowercase-capable; 2K video RAM at `0xF800–0xFFFF` **bankable out
   of the Z80 space** so the full 64K is usable as main RAM [C]. The character
   generator is an 8×10 dot matrix with a **reverse-video bit (D7)** [C per
-  TRM video module]; the exact font/business-graphics table is [TBD] because
-  the old "128–158 only, no reverse video" claim conflicts with the hardware
-  and TRSDOS-II readback semantics.
+  TRM video module p.82]. The seven glyph bits address 128 glyphs; codes
+  `0x00–0x1E` are the forms-drawing characters and `0x1F` is an arrow, while
+  `0x80–0x9F` are their reverse-video mirrors. The old "128–158 only, no
+  reverse video" claim is rejected; `model2/video.py` holds a clean-room
+  Unicode rendering table, not a copied ROM.
 - Storage: single internal **8" Shugart SA-800** single-sided drive
   (spins continuously; irrelevant to emulation), up to 3 external
   drives; controller = **WD1791** double-density soft-sectored [C].
@@ -118,8 +120,8 @@ is not possible because `0xFF` D3–D0 are write-only [C].
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
 3. **M2-2 — video/keyboard/FDC**: 80×24/40×24 text, D7 reverse-video flags,
    CRTC latches, 30 Hz RTC ticks, serial keyboard code injection and WD1791
-   mixed FM/MFM DMK media are implemented in `model2/`. Still open: the
-   clean-room box-font table.
+   mixed FM/MFM DMK media are implemented in `model2/`, and the forms-glyph
+   set now renders through a clean-room Unicode table.
 4. **M2-3 — DOS acceptance**: synthetic bootstrap is implemented in
    `model2/synthetic.py` and boots a clean-room 8" DMK to a banner plus
    synthetic directory listing (`tests/test_model2_boot.py`). Still open:
@@ -143,7 +145,7 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 - Real boot ROM loads track 0 of our clean-room 8" image and runs it
   (boot sector prints a banner and a `DIR`-like listing of a synthetic
   file table).
-- 80×24/40×24 text and D7 reverse-video render correctly; the 128–158
-  business-graphics range remains a placeholder until a clean-room font is
-  curated.
+- 80×24/40×24 text and D7 reverse-video render correctly; forms codes
+  `0x00–0x1E` and the `0x1F` arrow render through the clean-room table, and
+  `0x80–0x9F` mirror them with reverse video.
 - TRSDOS II 4.x boots from its preserved system disk; CP/M 2.2 boots to `A>`.

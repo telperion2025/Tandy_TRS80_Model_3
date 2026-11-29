@@ -1,24 +1,49 @@
 """Model II 80x24 / 40x24 cell renderer.
 
-The Model II character ROM is addressed by seven ASCII bits and an eighth
-reverse-video bit (REVID); there is no Model I/III semigraphics set in the
-host-visible character space.  The advertised 128..158 business-graphics
-range is still [TBD] pending a clean-room font table, so those codes render as
-a neutral '#' placeholder.  [C per TRM video module]
+The character generator has 128 glyphs addressed by seven data bits; VRAM
+bit 7 is a per-cell reverse-video flag and is *not* part of the glyph address.
+This is confirmed by the TRS-80 Model II Technical Reference Manual video
+module ("the 8th bit is used as a Reverse Video signal") and by MAME's
+``crtc_update_row`` (``address = ((code & 0x7f) << 4) | (ra & 0x0f)``).
+
+Codes ``0x00..0x1E`` are the forms-drawing glyphs and ``0x1F`` is an arrow.
+Setting VRAM bit 7 gives their reverse-video mirrors at ``0x80..0x9F``; it
+does not select a second font.
+The Unicode strings in ``FORM_GLYPHS`` are a clean-room, semantic rendering of
+the 8x10 dot patterns (corners, tees, crosses, bars and blocks).  Pixel-exact
+dot patterns are intentionally not stored here.
 """
 from __future__ import annotations
 
-from .spec import BOX_END, BOX_START, VRAM_HEIGHT, VRAM_WIDTH
+from .spec import VRAM_HEIGHT, VRAM_WIDTH, FORM_START, FORM_END
+
+# Indexed by glyph code 0x00..0x1E.  The shapes follow the confirmed dot
+# patterns: four corners, four tees, four thin-stroke tees, four crosses and
+# fifteen bars/blocks/arrow variants.  Heavy box symbols are used where the
+# ROM draws the thick stroke variants.
+FORM_GLYPHS: tuple[str, ...] = (
+    '┏', '┓', '┛', '┗',            # 00..03 corners (thick/thick)
+    '┳', '┫', '┻', '┣',            # 04..07 tees (thick/thick)
+    '┬', '┤', '┴', '├',            # 08..0B tees (thick H, thin V)
+    '╋', '┼', '┼', '┼',            # 0C..0F crosses
+    '│', '│', '│', '│', '│', '│',  # 10..15 vertical stubs/bars
+    '━', '─', '━', '█', '▄', '█',  # 16..1B horizontal bars/blocks
+    '│', '┃', '┃', '↑',            # 1C..1F left bars and arrow
+)
 
 
 def decode_cell_m2(code: int) -> str:
-    """Render the seven-bit glyph of one Model II character code."""
-    code &= 0xFF
-    glyph = code & 0x7F               # D7 is reverse video, not part of ASCII
+    """Render one Model II VRAM byte as a text glyph.
+
+    Bit 7 selects reverse video; the remaining seven bits select the glyph.
+    Reverse video is exposed separately by :func:`is_reverse`, so both
+    ``0x41`` and ``0xC1`` decode to ``'A'``.
+    """
+    glyph = code & 0x7F
+    if FORM_START <= glyph <= FORM_END:
+        return FORM_GLYPHS[glyph]
     if 0x20 <= glyph <= 0x7E:
         return chr(glyph)             # includes lowercase [C]
-    if BOX_START <= code <= BOX_END:
-        return '#'                    # placeholder until the font is curated
     return ' '
 
 

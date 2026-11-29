@@ -21,11 +21,17 @@ VRAM_BASE = 0xF800     # [C] overlay window when 0xFF D7 = 1
 VRAM_WIDTH = 80        # [C] 80-column mode
 VRAM_HEIGHT = 24       # [C] 24 rows
 
-# [C] Character-generator codes 128..158 are the business-graphics range
-# claimed by trs-80.com, but the hardware also has a D7 reverse-video bit;
-# the exact glyph/reverse split is [TBD].  Render them as placeholders.
-BOX_START = 128
-BOX_END = 158
+# [C] The character generator has 128 glyphs addressed by seven bits; VRAM
+# D7 is a reverse-video flag, not another glyph address.  Codes 0..30 are the
+# forms-drawing glyphs and 0x1F is an arrow; setting D7 gives the reverse
+# video mirrors at 0x80..0x9F [C per TRM video module p.82 and MAME's
+# crtc_update_row].  BOX_* name the historical 0x80..0x9E forms subset.
+FORM_START = 0x00
+FORM_END = 0x1F
+BOX_START = 0x80
+BOX_END = 0x9E
+FORM_HIGH_START = 0x80
+FORM_HIGH_END = 0x9F
 
 # Port assignments [C per TRM].
 PORT_ROM_ENABLE = 0xF9
