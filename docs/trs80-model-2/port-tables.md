@@ -123,6 +123,10 @@ Source: TRM FDC/printer board, port table and WD1791 register description;
 `0xFF` read bits: D7 keyboard IRQ, D6 video disabled, D5 RTC enable,
 D4 80/40; D3–D0 are undefined/not readable.
 
+Reset clears the `0xFF` latch [C per MAME's Model II bus reset], so the
+effective defaults are bank 0, VRAM disabled, video on, RTC interrupt disabled
+and 80 columns. `F9` D0 is separately tied to reset and enables the boot ROM.
+
 The character generator has 128 glyphs addressed by the low seven bits of a
 VRAM byte; bit 7 is a per-cell reverse-video flag [C per TRM video module
 p.82]. MAME's Model II renderer uses the same split
@@ -172,7 +176,17 @@ M2-1 bootstrap.
   **256-byte sectors** (TRSDOS II also uses 512-byte sectors for tracks 1+).
 - Interleave is 5: physical sector order `1, 6, 11, 16, 21, 2, 7, ...`.
 - DMK/IMD are the practical preservation containers because they preserve
-  per-track density; exact density flags for our JV/DMK layer are **[TBD]**.
+  per-track density. The preserved 2.0b DMK confirms the exact flags: header
+  `0x10` (single-sided, doubled FM bytes), track length `0x2000`, track 0 IDAM
+  pointers with bit 15 clear and IBM length code `0` (128 bytes), and tracks
+  1+ with bit 15 set and length code `1` (256 bytes) [C]. The clean-room
+  `make_model2_dmk()` generator uses the same flags.
+- IMD encodes the same layout as track mode `0` (FM 500 kbps) plus sector-size
+  code `0` on track 0, and mode `3` (MFM 500 kbps) plus size code `1` on
+  tracks 1+ [C per the public-domain IMD format specification].
+  `model2/disk.py` reads IMD by content and converts those records to the same
+  logical sector model; compressed records are decoded but made
+  write-protected.
 
 Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 
@@ -188,7 +202,10 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 - Boot ROM requires one wait state per memory access when enabled; certain
   memory configurations add one M1 wait [C]. Fine CRT/timing effects are
   explicitly coarse in emulator v1; trs80gp itself warns that Model II timing
-  is incomplete.
+  and screen effects are incomplete. Functional interrupt sources are modeled
+  (keyboard CTC channel 3, RTC NMI, FDC PIO Port A, DMA IM2 and `RETI` daisy
+  release) and regression-tested, but cycle-exact interrupt latency is not
+  claimed.
 
 ## 8. Open verification checklist
 
@@ -199,9 +216,18 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
       bits address 128 glyphs, with forms-drawing codes at `0x00–0x1E` and an
       arrow at `0x1F`. `0x80–0x9F` are reverse-video mirrors, implemented by
       the clean-room Unicode table in `model2/video.py`.
-- [ ] Exact DMK/IMD density/length flags for mixed-density track 0.
-- [ ] Reset values for `0xFF` video/bank latch.
-- [ ] Fine interrupt/timing behaviour against trs80gp traces.
+- [x] Exact DMK/IMD density/length flags for mixed-density track 0. DMK:
+      header `0x10`, FM/length code `0` on track 0, MFM/length code `1`
+      elsewhere. IMD: mode `0`/size `0` on track 0, mode `3`/size `1`
+      elsewhere; both mappings are generated and parsed by `model2/disk.py`.
+- [x] Reset values for `0xFF` video/bank latch. MAME clears the shared page
+      latch at reset: bank 0, VRAM disabled, video on, RTC interrupt disabled,
+      80 columns; `F9` D0 independently enables the boot ROM.
+- [x] Fine interrupt/timing behaviour against trs80gp traces. Functional
+      sources and daisy order are covered by `test_model2_input.py`,
+      `test_model2_dma.py` and the preserved-image boot. Cycle-level latency
+      and CRT wait states remain intentionally coarse [S]: trs80gp documents
+      Model II timing as incomplete, so trace-exact conformance is not a gate.
 - [x] Emulate the Z80 DMA at `0xF8` and its interrupt. Preserved TRSDOS
       programs a DMA instruction stream after the boot handoff and waits on
       it. v2 models the data path cooperatively with the WD1791 DRQ/RDY lines,

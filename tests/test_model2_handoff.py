@@ -111,6 +111,14 @@ def test_preserved_image():
     print("Model II preserved-image handoff:")
     m = Model2(TRSDOS_HANDOFF_ROM, fdc=True)
     m.mount_disk(0, load_image(path))
+    image = m.bus.fdc.drives[0]
+    check("preserved DMK density flags match Model II",
+          getattr(image, 'flags', None) == 0x10
+          and all(sec.density == 0 and sec.length_code == 0
+                  for sec in image.sectors if sec.track == 0)
+          and all(sec.density == 1 and sec.length_code == 1
+                  for sec in image.sectors if sec.track == 1),
+          hex(getattr(image, 'flags', 0)))
     # The DIAG prologue runs a long calibrated delay before banking the ROM
     # out.  Check its signatures before TRSDOS reuses that RAM, then run to
     # the copyright/date screen.

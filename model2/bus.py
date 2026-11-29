@@ -165,14 +165,16 @@ class Model2Bus(Bus):
         self.interrupt_vector = 0xFF
         self.motor_timeout = False
 
-        # Reset latches.  The ROM is enabled by hardware reset [C]; the other
-        # defaults are conservative skeleton values, not asserted reset states.
+        # Reset latches.  F9 D0 is tied to reset, so the ROM is enabled [C].
+        # MAME's Model II bus reset clears the shared 0xFF page latch [C per
+        # mame/src/devices/bus/trs80m2/slot.cpp], giving bank 0, VRAM disabled,
+        # video on, RTC interrupt disabled and 80 columns.
         self.rom_enabled = True
         self.vram_enabled = False
         self.video_on = True
         self.rtc_enabled = False
         self.columns_80 = True
-        self.bank = 1
+        self.bank = 0
         self.keyboard_irq = False
         self.keyboard_code = 0xFF
         self.rtc_pending = False
