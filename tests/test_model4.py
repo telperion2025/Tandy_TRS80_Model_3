@@ -200,6 +200,46 @@ def test_preserved_dos_boot():
               ready in screen, repr(screen[-140:]))
 
 
+def test_preserved_cpm_boot():
+    print("preserved Model 4 CP/M 3 boot:")
+    rom = load_rom(os.path.join(ROOT, "roms", "model4.rom.b64"))
+    m = Model4(rom, fdc=True)
+    m.bus.fdc.index_period = 10_000
+    m.bus.fdc.index_width = 500
+    m.mount_disk(0, load_image(
+        os.path.join(ROOT, "disks", "cpm-plus-3.0-model4-1.dsk")))
+
+    for _ in range(200):
+        m.run_frames(1)
+    screen = model4_screen_text(m.bus)
+    check("CP/M reaches the date prompt",
+          "ENTER DATE (MM/DD/YY)" in screen, repr(screen[-100:]))
+
+    m.type_line("01/01/80", settle_frames=2)
+    for _ in range(300):
+        m.run_frames(1)
+    screen = model4_screen_text(m.bus)
+    check("CP/M reaches the time prompt",
+          "ENTER TIME (HH:MM:SS)" in screen, repr(screen[-100:]))
+
+    m.type_line("12:00:00", settle_frames=2)
+    for _ in range(400):
+        m.run_frames(1)
+    screen = model4_screen_text(m.bus)
+    check("CP/M reaches the A prompt", screen.strip().endswith("A>"),
+          repr(screen[-100:]))
+    check("CP/M runs in map 2 with 80-column video",
+          m.bus.map_sel == 2 and m.bus.width_80, hex(m.bus.opreg))
+
+    m.type_line("DIR", settle_frames=2)
+    for _ in range(500):
+        m.run_frames(1)
+    screen = model4_screen_text(m.bus)
+    check("CP/M can run a disk command",
+          "COPYDISK COM" in screen and screen.strip().endswith("A>"),
+          repr(screen[-160:]))
+
+
 def test_state_roundtrip():
     print("Model 4 save states:")
     m = bare_machine()
@@ -239,6 +279,7 @@ TESTS = {
     "bank": test_128k_banking,
     "fast": test_fast_clock_and_render_helpers,
     "dos": test_preserved_dos_boot,
+    "cpm": test_preserved_cpm_boot,
     "state": test_state_roundtrip,
     "keys": test_frontend_key_mapping,
 }

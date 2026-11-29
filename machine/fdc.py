@@ -249,25 +249,27 @@ class WD1793:
         if reg == REG_STATUS:
             self.command(value)
             return
-        if reg == REG_DATA and self._write_data is not None:
+        if reg == REG_DATA:
+            # DR is writable even while BUSY: the track/sector registers are
+            # gated, but the data register is a plain latch.  CP/M's bootstrap
+            # loads the next seek track into DR before the previous read has
+            # released BUSY, so gating this register sent it to the last byte
+            # read from the disk instead.  [C per WD179x data sheet]
             self.data = value
-            self._write_data.append(value)
-            if len(self._write_data) >= self._write_size:
-                self._flush_sector_write()
-            return
-        if reg == REG_DATA and self._write_track is not None:
-            self.data = value
-            self._write_track.append(value)
-            if len(self._write_track) >= self._write_expected:
-                self._flush_track_write()
+            if self._write_data is not None:
+                self._write_data.append(value)
+                if len(self._write_data) >= self._write_size:
+                    self._flush_sector_write()
+            elif self._write_track is not None:
+                self._write_track.append(value)
+                if len(self._write_track) >= self._write_expected:
+                    self._flush_track_write()
             return
         if not self.busy:
             if reg == REG_TRACK:
                 self.track = value
             elif reg == REG_SECTOR:
                 self.sector = value
-            elif reg == REG_DATA:
-                self.data = value
 
     def command(self, cmd: int) -> None:
         cmd &= 0xFF

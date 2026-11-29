@@ -99,11 +99,13 @@ The manual's names are `SRCPAGE` (bit 4), `ENPAGE` (bit 5) and `DESPAGE`
 (bit 6). Other combinations are not defined by xtrs and should be treated
 as no-op/preserve-last-state until a hardware probe says otherwise. **[S]**
 
-**Video-page ambiguity in map 2:** the manual says the whole 2K video RAM
+**Video-page order in map 2:** the manual says the whole 2K video RAM
 appears at `0xF800–0xFFFF` and xtrs implements that directly. trs80gp instead
 splits it into two 1K pages selected by `OPREG` bit 7 (reversed page order).
-M4-2 must verify this against LS-DOS, which boots with `0x84 = 0x86` (map 2,
-80 columns, page 1). **[TBD]**
+The preserved TRSDOS 6 and LS-DOS 6 screens render correctly with the manual's
+contiguous page-0/page-1 order at `0xF800`; LS-DOS continues to render after
+switching to map 3 (`0x84 = 0x87`), so the reverse-page variant is not needed
+for these images. **[C by preserved-image boot]**
 
 ## `MODOUT*` — mode output latch, port `0xEC` write (PDF pp. 10, 20, 84; Hardware 6, 16, 82)
 

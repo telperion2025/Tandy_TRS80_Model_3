@@ -42,14 +42,17 @@ Design specs: Model III in `docs/trs80-model-3/design-spec.md` (port tables in `
   40-column layout, inverse-text decoding and the map-2 2K page view, and
   `ui/tk_frontend.py --model m4` draws it.
 
-**M4-3 (preserved DOS boot): IN PROGRESS.**
+**M4-3 (preserved DOS boot): COMPLETE for the curated disks.**
 
 - With `--fdc`, the curated TRSDOS 6.02.01 and LS-DOS 6.03.01 images boot
   through the real Model 4 ROM, accept `01/01/80` (plus `12:00:00` for LS-DOS)
   and reach `TRSDOS Ready` / `LS-DOS Ready`. TRSDOS stays in map 2 (OPREG
   `0x86`); LS-DOS switches to map 3 (OPREG `0x87`) after setup. The 80×24
-  text helper follows both maps. WD1773-specific timing and the CP/M 3 `A>`
-  path remain open.
+  text helper follows both maps.
+- The curated CP/M 3 image boots to `A>` after the date/time prompts and runs
+  `DIR` (`tests/test_model4.py cpm`). Wiring `DR` as a plain latch even while
+  the WD1793 is BUSY fixed the bootstrap's overlapping seek loads. Exact
+  WD1773 step/precomp timing and synthetic disk equivalents remain open.
 
 **Stage 2 (cassette port): COMPLETE for the tape interface.**
 
