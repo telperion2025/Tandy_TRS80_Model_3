@@ -485,6 +485,23 @@ check("INT IM1 vector", c.pc, 0x0038)
 check("INT disables iff1", c.iff1, False)
 check("INT timing 13T", t, 13)
 
+# IM2 vectors through a 16-bit table at (I << 8 | data), not to that address.
+# The Model II DMA's status-modified vector relies on this exact behaviour.
+class _VectorBus(Bus):
+    def port_in(self, port):
+        return 0xAC if (port & 0xFFFF) == 0xFFFF else 0xFF
+
+
+c = Z80(_VectorBus()); c.sp = 0x9000; c.iff1 = True; c.im = 2; c.i = 0x16
+load(c, 0x8000, [0x00])
+c.bus.write(0x16AC, 0xBC); c.bus.write(0x16AD, 0x16)  # ISR at 0x16BC
+c.int_line = True
+t = c.step()
+check("INT IM2 table lookup", c.pc, 0x16BC)
+check("INT IM2 timing 19T", t, 19)
+check("INT IM2 pushed return", c.bus.read(0x8FFE) |
+      (c.bus.read(0x8FFF) << 8), 0x8000)
+
 # HALT wakes on interrupt
 c = Z80(); c.sp = 0x9000; c.iff1 = True; c.im = 1
 load(c, 0x8000, [0x76])                                        # HALT

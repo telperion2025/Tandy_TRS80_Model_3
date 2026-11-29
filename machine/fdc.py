@@ -107,8 +107,13 @@ class WD1793:
     def _set_intrq(self, state: bool) -> None:
         was = self.intrq
         self.intrq = bool(state)
-        if self.intrq and not was and self.bus is not None:
-            self.bus.fdc_intrq()
+        if self.bus is not None:
+            if self.intrq and not was:
+                self.bus.fdc_intrq()
+            elif not self.intrq and was:
+                clear = getattr(self.bus, "fdc_intrq_clear", None)
+                if clear is not None:
+                    clear()
 
     def select(self, value: int) -> None:
         """Write the DRVSEL latch at port 0xF4 [C per TRM p. 20]."""

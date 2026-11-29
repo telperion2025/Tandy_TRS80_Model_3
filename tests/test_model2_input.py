@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage M2-4 acceptance: keyboard codes, CRTC, RTC and video attributes."""
+"""Stage M2-4 acceptance: keyboard codes, CTC, CRTC, RTC and video."""
 import os
 import sys
 
@@ -8,10 +8,11 @@ sys.path.insert(0, ROOT)
 
 from model2.machine import Model2                        # noqa: E402
 from model2.spec import (                                # noqa: E402
-    PORT_CRTC_DATA, PORT_KEYBOARD_CRTC, PORT_RTC_CLEAR,
+    PORT_CRTC_DATA, PORT_CTC_BASE, PORT_KEYBOARD_CRTC, PORT_RTC_CLEAR,
     PORT_STATUS_BANK, T_PER_RTC,
 )
 from model2.video import decode_cell_m2, is_reverse      # noqa: E402
+from state import capture, restore                        # noqa: E402
 
 FAILURES = []
 
@@ -39,6 +40,27 @@ def test_keyboard():
     check("unknown key is rejected", not m.keyboard.send_char('{'))
     check("keyboard press injects a code", m.keyboard.code_for('Z') == 0xDA)
 
+    # The keyboard IRQ is a CTC channel 3 trigger, not a direct CPU INT [C per
+    # MAME's trs80m2.cpp].  Firmware loads the vector base with an even write
+    # to channel 0; channel 3 acknowledges base + 3*2.
+    m.bus.port_out(PORT_CTC_BASE, 0xA0)
+    m.bus.port_out(PORT_CTC_BASE + 3, 0xC7)
+    m.bus.port_out(PORT_CTC_BASE + 3, 0x01)
+    m.keyboard.send_code(0xB0)
+    m.step()
+    check("keyboard IRQ triggers CTC channel 3", m.bus.ctc.interrupt_pending)
+    check("CTC channel 3 vector", m.bus.port_in(0xFFFF) == 0xA6,
+          hex(0xA6))
+    check("CTC acknowledge clears keyboard INT",
+          not m.bus.ctc.interrupt_pending)
+
+    saved = capture(m)
+    m.bus.ctc.vector_base = 0
+    m.bus.ctc.channels[3].armed = False
+    restore(m, saved)
+    check("CTC state saved and restored",
+          m.bus.ctc.vector_base == 0xA0 and m.bus.ctc.channels[3].armed)
+
 
 def test_crtc_and_rtc():
     print("Model II CRTC and RTC:")
@@ -53,7 +75,7 @@ def test_crtc_and_rtc():
     check("RTC enable reads back in FF D5", m.bus.port_in(PORT_STATUS_BANK) & 0x20)
     m.run_tstates(T_PER_RTC + 1)
     check("30 Hz RTC raises pending", m.bus.rtc_pending)
-    check("RTC enable drives CPU INT", m.cpu.int_line)
+    check("RTC enable drives CPU NMI", m._nmi_pending())
     m.bus.port_in(PORT_RTC_CLEAR)
     check("FE read clears RTC pending", not m.bus.rtc_pending)
 

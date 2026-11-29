@@ -18,6 +18,7 @@ from model2.bootrom import (                             # noqa: E402
     TRSDOS_HANDOFF_ROM,
 )
 from model2.disk import load_image, make_model2_dmk      # noqa: E402
+from model2.keyboard import typing_key                   # noqa: E402
 from model2.machine import Model2                        # noqa: E402
 from model2.spec import ROM_SIZE                         # noqa: E402
 
@@ -77,6 +78,36 @@ def test_contract():
           repr(screen.splitlines()[0][:16] if screen else ''))
 
 
+def _trsdos_screen(machine) -> str:
+    """TRSDOS 2.0's 80-column display starts at VRAM offset ``0x500``."""
+    vram = machine.bus.vram
+    origin = 0x500
+    return '\n'.join(
+        ''.join(chr(byte & 0x7F) if 0x20 <= (byte & 0x7F) <= 0x7E else ' '
+                for byte in vram[origin + row * 80:origin + (row + 1) * 80])
+        for row in range(24)
+    )
+
+
+def _send_key(machine, ch: str) -> None:
+    """Clock one key and let the CTC interrupt consume it before returning."""
+    if ch == '\n':
+        name, state = 'ENTER', False
+    else:
+        name, state = typing_key(ch)
+    code = machine.keyboard.code_for(name, state)
+    assert code is not None, ch
+    machine.keyboard.send_code(code)
+    start = machine._t
+    while ((machine.bus.keyboard_irq or machine.bus.ctc.interrupt_pending)
+           and machine._t - start < 300_000):
+        machine.step()
+    # The IM2 acknowledge happens before the ISR has echoed the key; wait for
+    # its EI/RETI so screen assertions observe the completed keystroke.
+    while not machine.cpu.iff1 and machine._t - start < 300_000:
+        machine.step()
+
+
 def test_preserved_image():
     path = os.environ.get('MODEL2_TRSDOS_DISK')
     if not path:
@@ -86,17 +117,38 @@ def test_preserved_image():
     m = Model2(TRSDOS_HANDOFF_ROM, fdc=True)
     m.mount_disk(0, load_image(path))
     # The DIAG prologue runs a long calibrated delay before banking the ROM
-    # out; 80 frames is comfortably past that point at 4 MHz / 60 Hz.
+    # out.  Check its signatures before TRSDOS reuses that RAM, then run to
+    # the copyright/date screen.
     m.run_frames(80)
     check("preserved BOOT signature verified",
           bytes(m.bus.ram[BOOT_SIGNATURE:BOOT_SIGNATURE + 4]) == b'BOOT')
     check("preserved DIAG signature verified",
           bytes(m.bus.ram[DIAG_SIGNATURE:DIAG_SIGNATURE + 4]) == b'DIAG')
+    m.run_frames(370)
     check("preserved boot code disables ROM", not m.bus.rom_enabled)
     check("preserved boot code entered TRSDOS",
           m.bus.ram[BOOT_ENTRY] not in (0, 0xFF),
           hex(m.bus.ram[BOOT_ENTRY]))
-    print("NOTE: full TRSDOS boot needs the Z80 DMA at port 0xF8 (v2).")
+    check("TRSDOS boots to the date prompt",
+          'Enter Date (MM/DD/YYYY)' in _trsdos_screen(m))
+    check("keyboard CTC vector loaded", m.bus.ctc.vector(3) == 0xA6,
+          hex(m.bus.ctc.vector(3)))
+
+    for ch in '01/01/1981\n':
+        _send_key(m, ch)
+    for ch in '00.00.00\n':
+        _send_key(m, ch)
+    m.run_frames(60)
+    ready_screen = _trsdos_screen(m)
+    check("date prompt accepted", '01/01/1981' in ready_screen)
+    check("time prompt accepted", '00.00.00' in ready_screen)
+    check("TRSDOS reaches READY prompt", 'TRSDOS READY' in ready_screen)
+
+    for ch in 'DIR\n':
+        _send_key(m, ch)
+    m.run_frames(180)
+    check("READY prompt accepts a command",
+          'FREE GRANULES' in _trsdos_screen(m))
 
 
 TESTS = {"contract": test_contract, "preserved": test_preserved_image}

@@ -33,7 +33,8 @@ CPU_KEYS = (
     "_and_h", "_last_ts_extra",
 )
 
-CLOCK_KEYS = ("_t", "_next_timer", "_next_rtc", "_vram_waits")
+CLOCK_KEYS = ("_t", "_next_timer", "_next_rtc", "_vram_waits",
+              "_nmi_level", "_kbirq_level")
 
 BUS_SCALARS = (
     "irq_latch", "irq_status", "irq_mask", "nmi_mask", "nmi_pending",
@@ -105,7 +106,10 @@ def capture(machine) -> dict:
         "bus": {key: copy.deepcopy(getattr(bus, key)) for key in BUS_SCALARS
                 if hasattr(bus, key)},
         "keyboard": _plain(machine.keyboard),
-        "cassette": _plain(bus.cassette),
+        # Model II has no cassette port; keep the block optional so its save
+        # states use the same shared format as Models I/III/4.
+        "cassette": None if getattr(bus, "cassette", None) is None
+        else _plain(bus.cassette),
         "printer_output": list(getattr(bus, "printer_output", [])),
         "fdc": None if fdc is None else {
             key: value for key, value in _plain(fdc).items()
@@ -115,6 +119,22 @@ def capture(machine) -> dict:
             None if drive is None else getattr(drive, "path", None)
             for drive in fdc.drives
         ],
+        # Model II DMA state is optional so Model I/III/4 snapshots stay
+        # readable.  The bus reference is never serialized.
+        "dma": None if getattr(bus, "dma", None) is None else {
+            key: value for key, value in _plain(bus.dma).items()
+            if key != "bus"
+        },
+        # Model II FDC PIO state is optional too.  Its bus back-reference is
+        # never serialized.
+        "pio_a": None if getattr(bus, "pio_a", None) is None else {
+            key: value for key, value in _plain(bus.pio_a).items()
+            if key != "bus"
+        },
+        # Model II CTC state is optional so non-Model-II snapshots stay
+        # readable.
+        "ctc": None if getattr(bus, "ctc", None) is None
+        else bus.ctc.snapshot(),
     }
     # Model 4 additions are optional so Model I/III snapshots stay readable.
     if hasattr(bus, "memory"):
@@ -176,7 +196,12 @@ def restore(machine, snapshot: dict) -> None:
         bus._sync_video_page()
     for obj_key, saved in (("keyboard", snapshot["keyboard"]),
                            ("cassette", snapshot["cassette"])):
-        target = machine.keyboard if obj_key == "keyboard" else bus.cassette
+        if saved is None:
+            continue
+        target = (machine.keyboard if obj_key == "keyboard"
+                  else getattr(bus, "cassette", None))
+        if target is None:
+            raise ValueError("save state cassette configuration does not match")
         for key, value in saved.items():
             setattr(target, key, copy.deepcopy(value))
     if hasattr(bus, "printer_output"):
@@ -192,6 +217,29 @@ def restore(machine, snapshot: dict) -> None:
             raise ValueError("mount the same disk media before restoring")
         for key, value in saved_fdc.items():
             setattr(fdc, key, copy.deepcopy(value))
+    if "dma" in snapshot:
+        dma = getattr(bus, "dma", None)
+        saved_dma = snapshot["dma"]
+        if (dma is None) != (saved_dma is None):
+            raise ValueError("save state DMA configuration does not match")
+        if dma is not None:
+            for key, value in saved_dma.items():
+                setattr(dma, key, copy.deepcopy(value))
+    if "pio_a" in snapshot:
+        pio = getattr(bus, "pio_a", None)
+        saved_pio = snapshot["pio_a"]
+        if (pio is None) != (saved_pio is None):
+            raise ValueError("save state FDC PIO configuration does not match")
+        if pio is not None:
+            for key, value in saved_pio.items():
+                setattr(pio, key, copy.deepcopy(value))
+    if "ctc" in snapshot:
+        ctc = getattr(bus, "ctc", None)
+        saved_ctc = snapshot["ctc"]
+        if (ctc is None) != (saved_ctc is None):
+            raise ValueError("save state CTC configuration does not match")
+        if ctc is not None:
+            ctc.restore(copy.deepcopy(saved_ctc))
 
 
 def save_file(machine, path: str | os.PathLike[str]) -> dict:

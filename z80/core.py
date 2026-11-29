@@ -1119,8 +1119,17 @@ class Z80:
             c.iff1 = c.iff2
             c.pc = c._pop()
             c.wz = c.pc
+        def _reti(c):
+            # Unlike RETN, RETI also ends the daisy chain's interrupt-under-
+            # service state.  The optional bus hook is absent outside machines
+            # with modelled interrupt controllers, so shared-core timing and
+            # Model I/III/4 behaviour are unchanged.
+            _retn(c)
+            hook = getattr(c.bus, "interrupt_reti", None)
+            if hook is not None:
+                hook()
         ed[0x45] = (_retn, 14)   # RETN
-        ed[0x4D] = (_retn, 14)   # RETI (same core behaviour)
+        ed[0x4D] = (_reti, 14)   # RETI
         # IM 0/1/2, with the real undocumented alias encodings:
         #   IM 0: ED 46, 4E, 66, 6E    IM 1: ED 56, 76
         #   IM 2: ED 5E, 7E
@@ -1364,8 +1373,15 @@ class Z80:
             self._push(self.pc)
             if self.im == 2:
                 data = self.bus.port_in(0xFFFF) & 0xFF   # vector on data bus
-                self.pc = ((self.i << 8) | data) & 0xFFFF
-                self.wz = self.pc
+                # IM2 uses the acknowledged byte as the low half of a pointer
+                # into a 16-bit ISR table; it is not itself the jump target.
+                # The vector-table fetch is part of the acknowledge sequence,
+                # so read it without adding fresh instruction-cycle WAITs.
+                table = ((self.i << 8) | data) & 0xFFFF
+                lo = self.bus.read(table)
+                hi = self.bus.read((table + 1) & 0xFFFF)
+                self.wz = table
+                self.pc = lo | (hi << 8)
                 accept_ts = 19
             else:
                 # IM0 would execute a supplied opcode; IM1 pushes 0x0038.

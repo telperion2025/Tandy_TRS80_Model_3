@@ -30,10 +30,12 @@ class Model2:
     frame_hz = FRAME_HZ
 
     def __init__(self, rom: bytes, ram_size: int = ADDRESS_SPACE,
-                 fdc: bool = False) -> None:
+                 fdc: bool = False, dma: bool = False) -> None:
         self.bus = Model2Bus(rom, ram_size)
         if fdc:
-            self.bus.attach_fdc()
+            self.bus.attach_fdc()    # also fits the CPU-board Z80 DMA
+        elif dma:
+            self.bus.attach_dma()
         self.keyboard = Keyboard()
         self.keyboard.attach(self.bus)
         self.bus.keyboard = self.keyboard
@@ -45,6 +47,8 @@ class Model2:
         self.cpu.sp = ram_size - 1
         self._t = 0                      # T-states since power-on
         self._next_rtc = T_PER_RTC       # 30 Hz RTC from VSYNC/2 [C]
+        self._nmi_level = False          # previous RTC/NMI line level [C]
+        self._kbirq_level = False        # previous keyboard IRQ line level [C]
 
     # --------------------------------------------------------- disk wiring
     def attach_fdc(self):
@@ -56,26 +60,51 @@ class Model2:
         self.bus.mount_disk(drive, image)
 
     # ------------------------------------------------------------ stepping
+    def _int_pending(self) -> bool:
+        """Level of the implemented daisy-chain INT sources [C/S].
+
+        The RTC is deliberately absent: on the Model II video board it drives
+        the CPU's NMI input, not the daisy-chained IM2 IRQ line [C per MAME's
+        Model II video/keyboard interface].
+        """
+        return bool(self.bus.ctc.interrupt_pending or self.bus.pio_irq or
+                    self.bus.dma_irq)
+
+    def _nmi_pending(self) -> bool:
+        """Level of the video board's RTC NMI line [C]."""
+        return bool(self.bus.rtc_pending and self.bus.rtc_enabled)
+
     def step(self) -> int:
         """Execute one Z80 instruction; return the T-states consumed."""
-        # Functional IM2 placeholder: the real daisy chain is out of v1 scope,
-        # but level sources still need to reach the CPU INT line.
-        self.cpu.int_line = bool(self.bus.fdc_irq or self.bus.keyboard_irq or
-                                 (self.bus.rtc_pending and
-                                  self.bus.rtc_enabled))
+        # CTC/SIO are not implemented; DMA and FDC are now real level sources.
+        self.cpu.int_line = self._int_pending()
+        # The Z80 samples NMI on a rising edge.  The video card holds the line
+        # until port 0xFE is read, so only the latch's enabled transition may
+        # present a fresh edge to the CPU.
+        nmi_level = self._nmi_pending()
+        if nmi_level and not self._nmi_level:
+            self.cpu.nmi_line = True
+        self._nmi_level = nmi_level
+        # The keyboard's IRQ output triggers CTC channel 3 rather than the
+        # CPU's direct INT input [C per MAME's trs80m2.cpp].
+        kbirq_level = bool(self.bus.keyboard_irq)
+        if kbirq_level and not self._kbirq_level:
+            self.bus.ctc.keyboard_trigger()
+        self._kbirq_level = kbirq_level
         self.bus.t = self._t
         ts = self.cpu.step()
         self._t += ts
         self.bus.tick(ts)
+        # Refresh the keyboard line after the instruction: an ISR can read
+        # ``0xFC`` and clear the line in the same step that sampled the edge.
+        self._kbirq_level = bool(self.bus.keyboard_irq)
         while self._t >= self._next_rtc:
             self.bus.rtc_pending = True
             self._next_rtc += T_PER_RTC
         # Refresh after timer updates so the next instruction samples the
         # current interrupt level (the start-of-step assignment covers the
         # CPU's own sample for this instruction).
-        self.cpu.int_line = bool(self.bus.fdc_irq or self.bus.keyboard_irq or
-                                 (self.bus.rtc_pending and
-                                  self.bus.rtc_enabled))
+        self.cpu.int_line = self._int_pending()
         return ts
 
     def run_tstates(self, tstates: int) -> None:

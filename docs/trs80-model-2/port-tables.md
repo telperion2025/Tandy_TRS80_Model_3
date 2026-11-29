@@ -42,7 +42,11 @@ Sources: TRM CPU module PDF p.30 (`ROMØCE*`/`ROM1CE*`), TRM video module
 The ROM is then banked out by firmware after boot. The CPU board uses Z80
 peripherals with Mode 2 vectored interrupts in a daisy chain: CTC has highest
 priority, then SIO, then DMA, then the FDC board. There is **no Intel 8259**
-[C].
+[C]. The video board's keyboard IRQ is wired to CTC channel 3 rather than the
+CPU's direct INT input; the CTC vector base is loaded by an even write to
+channel 0 (`0xF0`), so channel 3 acknowledges `base + 6`. TRSDOS loads `0xA0`
+and later runs with `I = 0x01`, placing the keyboard ISR pointer at `0x01A6`
+[C per MAME `trs80m2.cpp` and the preserved boot trace].
 
 Source: TRM CPU module, port table and interrupt chain sections.
 
@@ -50,7 +54,10 @@ Source: TRM CPU module, port table and interrupt chain sections.
 
 | Port | Read | Write |
 |---|---|---|
-| `0xE0` | Interrupt/status | PIO/printer control |
+| `0xE0` | PIO Port A status | PIO Port A data |
+| `0xE1` | PIO Port B data | PIO Port B data |
+| `0xE2` | — | PIO Port A control |
+| `0xE3` | — | PIO Port B control |
 | `0xE4` | WD1791 status | WD1791 command |
 | `0xE5` | WD1791 track | WD1791 track |
 | `0xE6` | WD1791 sector | WD1791 sector |
@@ -71,6 +78,14 @@ Source: TRM CPU module, port table and interrupt chain sections.
 | D6 | Paper empty: 1 = empty |
 | D7 | Printer busy: 1 = busy |
 
+The WD1791 INTRQ is wired to PIO Port A bit 0. Firmware programs Port A in
+bit-control mode with an active-high match on that bit and loads the IM2 vector
+through the even `0xE2` control word. The vector is phase-dependent: observed
+boots use `0xB0`/`0xB2` in the early `I = 0x01` table and `0xCE` on the later
+`I = 0x21` TRSDOS path. The acknowledge returns the currently programmed vector
+and holds the daisy-chain INT off until `RETI`; reading WD1791 status at `0xE4`
+lowers INTRQ. [C per TRM, Zilog PIO manual and MAME `trs80m2/fdc.cpp`]
+
 `0xEF` write bits:
 
 | Bit | Meaning |
@@ -80,8 +95,8 @@ Source: TRM CPU module, port table and interrupt chain sections.
 | D7 | Density: 0 = FM/single, 1 = MFM/double |
 
 WD1791 DDEN semantics: DDEN = 1 selects single density, DDEN = 0 double
-density [C]. Double-density transfers must use DMA [C]; emulator v1 will
-model the data path functionally rather than cycle-exactly.
+density [C]. Double-density transfers use DMA [C]; v2 models the data path
+functionally through the WD1791 DRQ/RDY handshake rather than cycle-exactly.
 
 Source: TRM FDC/printer board, port table and WD1791 register description;
 `M2_symbols.asm` for `0xEF` bits.
@@ -120,8 +135,9 @@ is stored in the repository.
 
 The keyboard is an intelligent serial device: an 8021 in the keyboard
 converts closures to 8-bit codes and clocks them into a shift register on
-the video card. Host input injects those codes into `0xFC` and asserts
-keyboard IRQ. The controller uses four translation tables — NORMAL, CAPS,
+the video card. Host input injects those codes into `0xFC`; the per-byte
+keyboard IRQ drives CTC channel 3. Reading `0xFC` clears that IRQ. The
+controller uses four translation tables — NORMAL, CAPS,
 SHIFT and CONTROL — recovered in `model2/keyboard.py`; the confirmed examples
 CAPS-A = `0xC1`, CAPS-1 = `0xB1` and CONTROL-1 = `0xA1` are rows in them.
 
@@ -162,8 +178,9 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 - Video dot clock 12.48 MHz in 80-column mode, 6.24 MHz in 40-column mode;
   character clock is 1.56 MHz / 0.78 MHz respectively [C].
 - RTC is derived from VSYNC/2: 30 Hz RTC (the latch description also allows
-  a 60 Hz selection) [C]. Keyboard IRQ is per received byte; RTC IRQ is
-  cleared by reading `0xFE`; both show in `0xFF` status.
+  a 60 Hz selection) [C]. Keyboard IRQ is per received byte and feeds CTC
+  channel 3; RTC drives the CPU NMI input and is cleared by reading `0xFE`.
+  Both sources show in `0xFF` status.
 - Boot ROM requires one wait state per memory access when enabled; certain
   memory configurations add one M1 wait [C]. Fine CRT/timing effects are
   explicitly coarse in emulator v1; trs80gp itself warns that Model II timing
@@ -181,9 +198,8 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 - [ ] Exact DMK/IMD density/length flags for mixed-density track 0.
 - [ ] Reset values for `0xFF` video/bank latch.
 - [ ] Fine interrupt/timing behaviour against trs80gp traces.
-- [ ] Emulate the Z80 DMA at `0xF8` and its interrupt. Preserved TRSDOS
+- [x] Emulate the Z80 DMA at `0xF8` and its interrupt. Preserved TRSDOS
       programs a DMA instruction stream after the boot handoff and waits on
-      it, so full DOS boot is blocked on this (deferred to v2). MAME's Model II
-      driver lists the same failure (`z80dma_do_operation: invalid mode 0 when
-      reading track 0`) as an open TODO, which corroborates the handoff-only
-      scope for v1.
+      it. v2 models the data path cooperatively with the WD1791 DRQ/RDY lines,
+      and the DMA IRQ participates in the IM2 daisy chain; the saved-state
+      format carries the DMA latches as an optional block.

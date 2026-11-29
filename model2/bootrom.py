@@ -33,8 +33,11 @@ def _build_boot_rom() -> bytes:
 
     # The ROM stays mapped while this code executes; the loaded boot sector
     # at 0x1000 is above the 2K chip-select and banks the ROM out itself.
-    a.b(0x31)                         # LD SP,FFFF
-    a.word(0xFFFF)
+    # The preserved DIAG prologue tests 0x0000-0x0FFF and 0x8000-0xFFFE, so a
+    # stack at the top of RAM would be scribbled by that test's own calls.
+    # 0x7FFF is outside both ranges and below the loaded boot code. [S]
+    a.b(0x31)                         # LD SP,7FFF
+    a.word(0x7FFF)
 
     # Drive 0, side 0, FM; track 0.  [C per 0xEF/0xE5 wiring]
     a.b(0x3E, 0x4E)                   # LD A,4E
