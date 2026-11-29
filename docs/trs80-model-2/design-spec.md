@@ -115,10 +115,11 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 2. **M2-1 — bus + boot**: port I/O, boot ROM, synthetic clean-room boot
    sector on a mixed-density 8" image (the MINIDOS method, adapted to
    WD1791/FM-track-0) — real boot ROM reads track 0 and jumps to our sector.
-3. **M2-2 — video/keyboard/FDC**: 80×24 render and keyboard state skeleton
-   are in place; WD1791 wiring and mixed FM/MFM DMK media are implemented in
-   `model2/fdc.py` and `model2/disk.py`. Still open: real keyboard code map,
-   clean-room font table and Tk `--model m2` frontend entry.
+3. **M2-2 — video/keyboard/FDC**: 80×24/40×24 text, D7 reverse-video flags,
+   CRTC latches, 30 Hz RTC ticks, serial keyboard code injection and WD1791
+   mixed FM/MFM DMK media are implemented in `model2/`. Still open: full
+   keyboard code map, clean-room box-font table and Tk `--model m2` frontend
+   entry.
 4. **M2-3 — DOS acceptance**: synthetic bootstrap is implemented in
    `model2/synthetic.py` and boots a clean-room 8" DMK to a banner plus
    synthetic directory listing (`tests/test_model2_boot.py`). Still open:
@@ -130,5 +131,7 @@ is not possible because `0xFF` D3–D0 are write-only [C].
 - Real boot ROM loads track 0 of our clean-room 8" image and runs it
   (boot sector prints a banner and a `DIR`-like listing of a synthetic
   file table).
-- 80×24 text and the 128–158 glyph set render correctly.
+- 80×24/40×24 text and D7 reverse-video render correctly; the 128–158
+  business-graphics range remains a placeholder until a clean-room font is
+  curated.
 - TRSDOS II 4.x boots from its preserved system disk; CP/M 2.2 boots to `A>`.

@@ -19,7 +19,7 @@ from model2.bus import Model2Bus         # noqa: E402
 from model2.keyboard import Keyboard     # noqa: E402
 from model2.video import Video           # noqa: E402
 from model2.spec import (                # noqa: E402
-    ADDRESS_SPACE, CPU_HZ, FRAME_HZ, T_PER_FRAME,
+    ADDRESS_SPACE, CPU_HZ, FRAME_HZ, T_PER_FRAME, T_PER_RTC,
 )
 
 
@@ -35,6 +35,7 @@ class Model2:
         if fdc:
             self.bus.attach_fdc()
         self.keyboard = Keyboard()
+        self.keyboard.attach(self.bus)
         self.bus.keyboard = self.keyboard
         self.video = Video(self.bus)
         self.cpu = Z80(self.bus)
@@ -43,6 +44,7 @@ class Model2:
         self.cpu.pc = 0x0000
         self.cpu.sp = ram_size - 1
         self._t = 0                      # T-states since power-on
+        self._next_rtc = T_PER_RTC       # 30 Hz RTC from VSYNC/2 [C]
 
     # --------------------------------------------------------- disk wiring
     def attach_fdc(self):
@@ -65,6 +67,15 @@ class Model2:
         ts = self.cpu.step()
         self._t += ts
         self.bus.tick(ts)
+        while self._t >= self._next_rtc:
+            self.bus.rtc_pending = True
+            self._next_rtc += T_PER_RTC
+        # Refresh after timer updates so the next instruction samples the
+        # current interrupt level (the start-of-step assignment covers the
+        # CPU's own sample for this instruction).
+        self.cpu.int_line = bool(self.bus.fdc_irq or self.bus.keyboard_irq or
+                                 (self.bus.rtc_pending and
+                                  self.bus.rtc_enabled))
         return ts
 
     def run_tstates(self, tstates: int) -> None:

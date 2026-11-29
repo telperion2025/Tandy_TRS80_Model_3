@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Stage M2-4 acceptance: keyboard codes, CRTC, RTC and video attributes."""
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from model2.machine import Model2                        # noqa: E402
+from model2.spec import (                                # noqa: E402
+    PORT_CRTC_DATA, PORT_KEYBOARD_CRTC, PORT_RTC_CLEAR,
+    PORT_STATUS_BANK, T_PER_RTC,
+)
+from model2.video import decode_cell_m2, is_reverse      # noqa: E402
+
+FAILURES = []
+
+
+def check(name, cond, detail=""):
+    if not cond:
+        FAILURES.append(f"{name}: {detail}")
+    print(f"{'PASS' if cond else 'FAIL'}  {name} {detail}".rstrip())
+
+
+def test_keyboard():
+    print("Model II serial keyboard:")
+    m = Model2(b'')
+    check("CAPS-A code is confirmed 0xC1", m.keyboard.code_for('A') == 0xC1,
+          hex(m.keyboard.code_for('A')))
+    check("CAPS-1 code is confirmed 0xB1", m.keyboard.code_for('1') == 0xB1)
+    check("CONTROL-1 code is confirmed 0xA1",
+          m.keyboard.code_for('1', 'CONTROL') == 0xA1)
+
+    m.keyboard.send_char('A')
+    check("sent code latches in FC register", m.bus.keyboard_code == 0xC1)
+    check("sent code raises keyboard IRQ", m.bus.keyboard_irq)
+    check("FC read returns the code", m.bus.port_in(PORT_KEYBOARD_CRTC) == 0xC1)
+    check("FC read clears keyboard IRQ", not m.bus.keyboard_irq)
+    check("unknown key is rejected", not m.keyboard.send_char('{'))
+    check("keyboard press injects a code", m.keyboard.code_for('Z') == 0xDA)
+
+
+def test_crtc_and_rtc():
+    print("Model II CRTC and RTC:")
+    m = Model2(b'')
+    m.bus.port_out(PORT_KEYBOARD_CRTC, 0x0A)   # write CRTC address
+    m.bus.port_out(PORT_CRTC_DATA, 0x2E)       # write CRTC register 10
+    check("CRTC register write", m.bus.crtc_regs[0x0A] == 0x2E)
+    m.bus.port_out(PORT_KEYBOARD_CRTC, 0x0A)
+    check("CRTC register read", m.bus.port_in(PORT_CRTC_DATA) == 0x2E)
+
+    m.bus.port_out(PORT_STATUS_BANK, 0x20)     # enable RTC interrupt
+    check("RTC enable reads back in FF D5", m.bus.port_in(PORT_STATUS_BANK) & 0x20)
+    m.run_tstates(T_PER_RTC + 1)
+    check("30 Hz RTC raises pending", m.bus.rtc_pending)
+    check("RTC enable drives CPU INT", m.cpu.int_line)
+    m.bus.port_in(PORT_RTC_CLEAR)
+    check("FE read clears RTC pending", not m.bus.rtc_pending)
+
+
+def test_video_attributes():
+    print("Model II video attributes:")
+    check("ASCII glyph decodes", decode_cell_m2('A'.encode()[0]) == 'A')
+    check("D7 is reverse video, not glyph data", is_reverse(0xC1))
+    check("plain A is not reverse", not is_reverse(0x41))
+    check("box range remains a placeholder", decode_cell_m2(128) == '#')
+
+    m = Model2(b'')
+    m.bus.port_out(PORT_STATUS_BANK, 0x80)     # map VRAM, 80 columns
+    m.bus.vram[0] = 0xC1                       # reverse 'A'
+    m.bus.vram[1] = 0x42                       # plain 'B'
+    check("80-column screen text", m.video.screen_text().splitlines()[0][:2] == 'AB')
+    mask = m.video.reverse_mask()[0]
+    check("reverse flag decoded", mask[0] and not mask[1])
+
+    m.bus.port_out(PORT_STATUS_BANK, 0x90)     # map VRAM, 40 columns
+    check("40-column mode selects 40 cells", m.video.columns == 40)
+    check("40-column view is half-width",
+          len(m.video.screen_text_40().splitlines()[0]) == 40)
+    check("40-column text keeps the first cells",
+          m.video.screen_text_40().splitlines()[0][:2] == 'AB')
+
+
+TESTS = {
+    "keyboard": test_keyboard,
+    "crtc": test_crtc_and_rtc,
+    "video": test_video_attributes,
+}
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    names = argv or sorted(TESTS)
+    for name in names:
+        TESTS[name]()
+    if FAILURES:
+        print("\nFAILURES:")
+        for failure in FAILURES:
+            print(f"  {failure}")
+        return 1
+    print("\nALL MODEL II INPUT CHECKS PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

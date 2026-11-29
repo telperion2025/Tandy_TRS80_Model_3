@@ -160,8 +160,12 @@ Source: Eric Smith hardware notes; TRSDOS-II manual; trs80gp floppy docs.
 
 ## 8. Open verification checklist
 
-- [ ] Full keyboard SHIFT/CAPS/CONTROL code table.
-- [ ] Character-generator glyph table and reverse-video semantics.
+- [ ] Full keyboard SHIFT/CAPS/CONTROL code table. Confirmed subset
+      (`0xC1` CAPS-A, `0xB1` CAPS-1, `0xA1` CONTROL-1) and conservative
+      letter/digit/control extrapolations are implemented in
+      `model2/keyboard.py`; they remain [S] until the full table is recovered.
+- [ ] Character-generator glyph table for codes 128–158. D7 reverse-video is
+      resolved [C] and exposed by `model2.video.reverse_mask()`.
 - [ ] Exact DMK/IMD density/length flags for mixed-density track 0.
 - [ ] Reset values for `0xFF` video/bank latch.
 - [ ] Fine interrupt/timing behaviour against trs80gp traces.

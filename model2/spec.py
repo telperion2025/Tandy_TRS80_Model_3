@@ -9,7 +9,9 @@ CPU_HZ = 4_000_000
 
 # [S] 60 Hz raster frame budget; the RTC is /2 from VSYNC (30 Hz) [C].
 FRAME_HZ = 60
+RTC_HZ = 30
 T_PER_FRAME = CPU_HZ // FRAME_HZ  # 66,666 at 4 MHz / 60 Hz
+T_PER_RTC = CPU_HZ // RTC_HZ      # 133,333 at 4 MHz / 30 Hz
 
 ADDRESS_SPACE = 0x10000
 ROM_SIZE = 0x800       # [C] 2K boot strap, decoded over a 4K window

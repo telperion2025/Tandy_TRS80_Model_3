@@ -12,10 +12,10 @@ from z80.core import Bus
 
 from .fdc import WD1791
 from .spec import (
-    ADDRESS_SPACE, PORT_FDC_COMMAND, PORT_FDC_DATA, PORT_FDC_DRIVE,
-    PORT_FDC_SECTOR, PORT_FDC_STATUS, PORT_FDC_TRACK, PORT_KEYBOARD_CRTC,
-    PORT_RTC_CLEAR, PORT_ROM_ENABLE, PORT_STATUS_BANK, ROM_SIZE,
-    VRAM_BASE, VRAM_SIZE,
+    ADDRESS_SPACE, PORT_CRTC_DATA, PORT_FDC_COMMAND, PORT_FDC_DATA,
+    PORT_FDC_DRIVE, PORT_FDC_SECTOR, PORT_FDC_STATUS, PORT_FDC_TRACK,
+    PORT_KEYBOARD_CRTC, PORT_RTC_CLEAR, PORT_ROM_ENABLE, PORT_STATUS_BANK,
+    ROM_SIZE, VRAM_BASE, VRAM_SIZE,
 )
 
 
@@ -49,6 +49,8 @@ class Model2Bus(Bus):
         self.keyboard_irq = False
         self.keyboard_code = 0xFF
         self.rtc_pending = False
+        self.crtc_address = 0
+        self.crtc_regs: dict[int, int] = {}
 
     # ------------------------------------------------------------- memory
     def _in_rom_window(self, addr: int) -> bool:
@@ -112,6 +114,8 @@ class Model2Bus(Bus):
         if port == PORT_KEYBOARD_CRTC:
             self.keyboard_irq = False     # [C] read clears keyboard IRQ
             return self.keyboard_code
+        if port == PORT_CRTC_DATA:
+            return self.crtc_regs.get(self.crtc_address, 0xFF)
         if port == PORT_RTC_CLEAR:
             self.rtc_pending = False      # [C] read clears RTC interrupt
             return 0xFF
@@ -146,6 +150,10 @@ class Model2Bus(Bus):
         self.ports[port] = value
         if port == PORT_ROM_ENABLE:
             self.rom_enabled = bool(value & 0x01)
+        elif port == PORT_KEYBOARD_CRTC:
+            self.crtc_address = value & 0x1F
+        elif port == PORT_CRTC_DATA:
+            self.crtc_regs[self.crtc_address] = value
         elif port == PORT_FDC_DRIVE:
             if self.fdc is not None:
                 self.fdc.select(value)
