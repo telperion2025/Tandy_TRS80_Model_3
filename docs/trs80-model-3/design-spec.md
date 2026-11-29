@@ -10,6 +10,8 @@ Out of scope for v1: sound card extras, gate-level accuracy. The machine to emul
 
 **ROM and disk-image policy (2026-11-29):** ROM dumps and proprietary system disks are no longer treated as legal blockers. This project is historical preservation and digital archaeology of a discontinued, 40-plus-year-old product line: ROM and system-disk images may be committed for development and testing under the repository's ROM and disk-image policy (main README) — checksum-verified, base64-wrapped, private to this repo, never publicly redistributed. Sourcing them from preservation archives (trs-80.com, the Internet Archive, emulator ROM collections) is a curation task, not an acceptance blocker.
 
+Synthetic ROM and system-disk reconstructions remain the preferred portable, redistributable alternative and a standing project goal; preserved originals are development references for validating historical fidelity under this policy.
+
 Confidence marks, as per your emulator house style: **[C]** confirmed against sources, **[S]** stated in sources but re-verify against the manual during implementation, **[TBD]** open blocker.
 
 ## 2. Host machine model [C]
@@ -128,7 +130,7 @@ tests/  assets/
 
 ## 6. Implementation stages
 
-1. **Stage 0 — Z80 core**: COMPLETE (`z80/core.py` + `tests/test_z80_core.py`); a full ZEXDOC/ZEXALL pass with the checkpointed runner is still pending.
+1. **Stage 0 — Z80 core**: COMPLETE (`z80/core.py` + `tests/test_z80_core.py`). Full ZEXDOC and ZEXALL passes are clean with the checkpointed runner: both reach `Tests complete` and warm boot with zero CRC `ERROR` lines.
 2. **Stage 1 — memory/ROM/video/keyboard**: COMPLETE. Real Rev C ROM boots to `READY`; line editor, `CLS`, `PRINT 9` and the interrupt-driven key scan work.
 3. **Stage 2 — cassette**: COMPLETE. Real-ROM `CSAVE`→`CLOAD` round trips at both 1500 and 500 baud, with port/pulse-law unit tests.
 4. **Stage 3 — BASIC regression**: COMPLETE 2026-11-28. Real-ROM expression/functions, FOR/NEXT, strings, `PEEK`/`POKE` of video RAM and all 64 graphics codes; see below.
@@ -185,7 +187,10 @@ WD1793 and a synthetic double-density JV3 disk built by `machine/minidos.py`:
 
 The boot sector is original code assembled by `machine/minidos.py`, not a
 copy of TRSDOS/LDOS/DOSPLUS. ROM and DOS disassemblies are behavioural
-references only; no proprietary DOS image or boot ROM is shipped. Full DOS `DIR`/`COPY` acceptance now awaits only the sourcing and committing of a preserved TRSDOS/LDOS system-disk image (see the ROM and disk-image policy in section 1) plus, for the Model I, an EI boot ROM.
+references only; preserved images are curated under the policy in section 1.
+Full DOS `DIR`/`COPY` acceptance now awaits only the sourcing and committing
+of a preserved TRSDOS/LDOS system-disk image (see the ROM and disk-image
+policy in section 1) plus, for the Model I, an EI boot ROM.
 
 ## 7. Reference docs and remaining open items
 

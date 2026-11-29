@@ -302,19 +302,18 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 
 ### Known issues / next
 
-- ZEXDOC/ZEXALL: harness ready and validated in chunks (`<adc,sbc>` group
-  passes OK so far); a full pass takes hours in pure Python — use the
-  checkpoints.
+- ZEXDOC/ZEXALL: **full clean pass**. Both suites reached `Tests complete`
+  and warm boot after 5,764,169,474 instructions with zero CRC `ERROR` lines;
+  `tools/zex_runner.py --save/--load` checkpoints make the long pure-Python
+  runs resumable.
 - R-register timing is settled: targeted trs80gp 2.5.8 readback probes show
   +1 per opcode-byte fetch, +2 for DD/FD/CB/ED-prefixed instructions and
   LDIR iterations. `tools/r_register_probe.py` reproduces the check, and
   `tests/test_z80_core.py` locks it down. The old +2/instruction model and
   the swapped ED 47/4F/57/5F opcode mapping are gone.
-- Still open: `BIT (HL)` Y/X from the tested byte. The INI/IND and
-  OUTI/OUTD undocumented flags are settled (N = bit 7 of the I/O byte,
-  PV = parity of the low-three-bit sum XOR B). The boot/`PRINT 9` bus trace
-  matched trs80gp cycle-for-cycle but executes no `BIT`, so that quirk still
-  needs a targeted test.
+- `BIT` X/Y is settled: register forms use the operand byte, memory forms use
+  WZ/MEMPTR bits 13/11. `tools/bit_flags_probe.py` matches trs80gp 2.5.8 on
+  64 cases; INI/IND and OUTI/OUTD undocumented flags are settled too.
 - Video wait states remain a flat +6 T penalty on the Model III; exact
   M-cycle alignment is still deferred (Model I has no video wait states).
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path)
@@ -327,18 +326,14 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
   import/export for both cassette dialects.
 
-A second targeted probe (`tools/bit_flags_probe.py`, 64 cases) settled
-`BIT n,(HL)` X/Y against trs80gp 2.5.8: register BIT uses the operand byte,
-memory BIT uses WZ/MEMPTR bits 13/11, and trs80gp leaves WZ untouched by
-non-repeating block ops and all I/O. `tests/test_z80_core.py` locks this down.
-
 Next: the remaining approximation is flat Model III video wait states; the
 generic boot/`PRINT 9` trace does not exercise it. Floppy hardware is in
-place, but real TRSDOS 1.3 / LDOS / NEWDOS /
-DOSPLUS boot validation (on both machines) still needs a lawful system disk
-image; the Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter
-frontend in `ui/` supports both machines, including optional line-printer and
-cassette-aux sound panels; a curses frontend remains open.
+place, but real TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS boot validation (on both
+machines) awaits a preserved system-disk image under the ROM and disk-image
+policy; synthetic reconstructions remain a parallel goal. The Model I
+TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter frontend in `ui/`
+supports both machines, including optional line-printer and cassette-aux sound
+panels; a curses frontend remains open.
 
 ## ROM and disk-image policy
 
@@ -349,3 +344,8 @@ emulator (boot, regression and acceptance testing). Unless informed
 otherwise, all ROM and disk images in this repository are **presumed to be
 abandonware**. If you hold rights to an image and object to its presence,
 please open an issue and it will be removed promptly.
+
+Synthetic ROM and system-disk reconstructions remain the preferred portable,
+redistributable alternative and a standing project goal. Preserved original
+images are development references for validating historical fidelity under
+this policy.

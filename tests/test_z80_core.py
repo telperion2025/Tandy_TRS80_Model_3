@@ -60,9 +60,11 @@ check("ADD wrap", c.a, 0x00)
 # Y/X copy result bits 1/3 which are 0, so plain 0x51.
 check("ADD wrap flags", c.f, 0x51)
 
-c = Z80(); run_codes(c, [0x3E, 0x81, 0x3D])                   # LD A,0x81; DEC A
-check("DEC A", c.a, 0x80)
-check("DEC PV overflow", c.f & 0x04, 0x04)                    # 0x81 -> 0x80
+c = Z80(); run_codes(c, [0x3E, 0x80, 0x3D])                   # LD A,0x80; DEC A
+check("DEC A", c.a, 0x7F)
+check("DEC PV overflow", c.f & 0x04, 0x04)                    # 0x80 -> 0x7F underflows
+c = Z80(); run_codes(c, [0x3E, 0x81, 0x3D])                   # 0x81 -> 0x80 is in range
+check("DEC no PV", c.f & 0x04, 0)
 
 c = Z80(); run_codes(c, [0x3E, 0xF0, 0xAF])                   # XOR A after LD
 # XOR A,A clears A and sets Z,Y/X..: A=0
@@ -357,6 +359,88 @@ for _ in range(5):
     c.step()
 check("ADD HL,rp clears N", c.f & F_N, 0)
 check("ADD HL,rp result", c.get_hl(), 0x1234)
+
+# ------------------------------------------------------------------------
+# ZEXDOC/ZEXALL conformance regressions.  These were found by the exact
+# CRC group probe; the undocumented flag cases below are trs80gp 2.5.8
+# readbacks, not guesses from the core.
+# ------------------------------------------------------------------------
+print("ZEX conformance regressions")
+
+# DD 29 / FD 29 add the index register to itself, never HL.
+c = Z80(); c.ix = 0x1234; run_codes(c, [0xDD, 0x29], addr=0x8000)
+check("ADD IX,IX", c.ix, 0x2468)
+c = Z80(); c.iy = 0x1234; run_codes(c, [0xFD, 0x29], addr=0x8000)
+check("ADD IY,IY", c.iy, 0x2468)
+
+# (IX+d)/(IY+d) INC/DEC and LD (IX+d),n consume the displacement once.
+# The old get_r8/set_r8 path fetched it twice and shifted the opcode stream.
+for label, prefix in (("IX", 0xDD), ("IY", 0xFD)):
+    c = Z80(); setattr(c, label.lower(), 0x9000); c.bus.write(0x9002, 0x41)
+    run_codes(c, [prefix, 0x34, 0x02], addr=0x8000, n=1)
+    check(f"INC ({label}+2) value", c.bus.read(0x9002), 0x42)
+    check(f"INC ({label}+2) PC", c.pc, 0x8003)
+
+c = Z80(); c.ix = 0x9000; c.bus.write(0x9002, 0x41)
+run_codes(c, [0xDD, 0x35, 0x02], addr=0x8000, n=1)
+check("DEC (IX+2) value", c.bus.read(0x9002), 0x40)
+check("DEC (IX+2) PC", c.pc, 0x8003)
+
+c = Z80(); c.ix = 0x9000
+run_codes(c, [0xDD, 0x36, 0x02, 0x5A], addr=0x8000, n=1)
+check("LD (IX+2),n value", c.bus.read(0x9002), 0x5A)
+check("LD (IX+2),n PC", c.pc, 0x8004)
+
+# LDI/LDD preserve S, Z and C; X/Y come from bits 3/1 of A+(HL).
+def block_ld(a, v, bc, fl, op):
+    c = Z80()
+    c.a, c.f = a, fl
+    c.set_bc(bc); c.set_hl(0x9000); c.set_de(0x9002)
+    c.bus.write(0x9000, v)
+    load(c, 0x8000, [0xED, op]); c.step()
+    return c
+
+
+c = block_ld(0x68, 0x52, 1, 0xC1, 0xA8)                           # LDD
+check("LDD flags", c.f, 0xE9)
+c = block_ld(0x60, 0xFE, 2, 0x00, 0xA0)                           # LDI
+check("LDI flags", c.f, 0x2C)
+
+# CPI/CPD discard the SUB carry/overflow, keep C, and take PV from BC.
+def block_cp(a, v, bc, fl, op):
+    c = Z80()
+    c.a, c.f = a, fl
+    c.set_bc(bc); c.set_hl(0x9000); c.set_de(0x9002)
+    c.bus.write(0x9000, v)
+    load(c, 0x8000, [0xED, op]); c.step()
+    return c
+
+
+c = block_cp(0x52, 0x4F, 2, 0xC1, 0xA1)                           # CPI
+check("CPI flags", c.f, 0x37)
+c = block_cp(0x52, 0x52, 2, 0x00, 0xB1)                           # CPIR, matching
+check("CPIR flags", c.f, 0x46)
+c = block_cp(0x68, 0x52, 1, 0xC1, 0xA9)                           # CPD
+check("CPD flags", c.f, 0x23)
+
+# RLD/RRD rotate A's low nibble through (HL) and use the resulting A for
+# S/Z/PV/X/Y while preserving C.
+def rotate_digit(op):
+    c = Z80()
+    c.a, c.f = 0x06, 0xC1
+    c.set_hl(0x9000); c.bus.write(0x9000, 0x35)
+    load(c, 0x8000, [0xED, op]); c.step()
+    return c
+
+
+c = rotate_digit(0x6F)                                             # RLD
+check("RLD A", c.a, 0x03)
+check("RLD (HL)", c.bus.read(0x9000), 0x56)
+check("RLD flags", c.f, 0x05)
+c = rotate_digit(0x67)                                             # RRD
+check("RRD A", c.a, 0x05)
+check("RRD (HL)", c.bus.read(0x9000), 0x63)
+check("RRD flags", c.f, 0x05)
 
 # Stage 4 regression: the Model III ROM's disk loader copies the boot sector
 # with two INI instructions per loop (0x34F7). INI previously called a

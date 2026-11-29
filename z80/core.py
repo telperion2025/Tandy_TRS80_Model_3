@@ -592,9 +592,9 @@ class Z80:
         f |= F_N
         if v & 0x0F == 0:
             f |= F_H
-        if v == 0x81:
-            # INC's mirror: PV flags the *result* -128, i.e. operand 0x81.
-            f |= F_PV                       # 0x81 -> 0x80 signed underflow
+        if v == 0x80:
+            # PV flags signed underflow: 0x80 (-128) -> 0x7F (+127).
+            f |= F_PV
         f |= self._szxy(r)
         self.f = f
         return r
@@ -687,7 +687,8 @@ class Z80:
             def _add_hl(c, src=src):
                 a = c._get_rr(2, c._pfx)
                 c.wz = (a + 1) & 0xFFFF   # WZ = HL/IX/IY before the add + 1
-                b = c._get_rr(src, 0)
+                # For DD 29 / FD 29 the source pair is IX / IY, not HL.
+                b = c._get_rr(src, c._pfx if src == 2 else 0)
                 r = a + b
                 f = c.f & (F_S | F_Z | F_PV)   # these survive; N is CLEARED
                 if r > 0xFFFF:
@@ -753,11 +754,26 @@ class Z80:
         # Timing: 7 T / 5 T (wait: INC r is 4 T) -- see each line.
         for r in range(8):
             def _ld_rn(c, r=r):
-                c.set_r8(r, c._fetch8(), c._pfx)
+                if r == 6:
+                    # (IX+d)/(IY+d) must consume the displacement exactly once
+                    # before the immediate byte; get_r8/set_r8 would each call
+                    # hl_addr() and fetch it twice.
+                    addr = c.hl_addr(c._pfx)
+                    c.bus.write(addr, c._fetch8())
+                else:
+                    c.set_r8(r, c._fetch8(), c._pfx)
             def _inc_r(c, r=r):
-                c.set_r8(r, c._inc8(c.get_r8(r, c._pfx)), c._pfx)
+                if r == 6:
+                    addr = c.hl_addr(c._pfx)
+                    c.bus.write(addr, c._inc8(c.bus.read(addr)))
+                else:
+                    c.set_r8(r, c._inc8(c.get_r8(r, c._pfx)), c._pfx)
             def _dec_r(c, r=r):
-                c.set_r8(r, c._dec8(c.get_r8(r, c._pfx)), c._pfx)
+                if r == 6:
+                    addr = c.hl_addr(c._pfx)
+                    c.bus.write(addr, c._dec8(c.bus.read(addr)))
+                else:
+                    c.set_r8(r, c._dec8(c.get_r8(r, c._pfx)), c._pfx)
             op(0x06 + r * 8, 10 if r == 6 else 7, _ld_rn)   # LD (HL),n = 10
             op(0x04 + r * 8, 11 if r == 6 else 4, _inc_r)   # INC (HL) = 11
             op(0x05 + r * 8, 11 if r == 6 else 4, _dec_r)   # DEC (HL) = 11
@@ -1078,9 +1094,9 @@ class Z80:
             # Flags: H,N cleared; PV = BC != 0; Y/X from (A + value) high
             # bits (undocumented quirk the protections like to test).
             q = (c.a + v) & 0xFF
-            f = c.f & F_C
+            f = c.f & (F_S | F_Z | F_C)  # LDI/LDD leave S, Z and C alone
             f |= (F_PV if c.get_bc() else 0)
-            f |= ((q & 0x08) and F_Y or 0) | ((q & 0x02) and F_X or 0)
+            f |= ((q & 0x02) and F_Y or 0) | ((q & 0x08) and F_X or 0)
             c.f = f
             if repeat and c.get_bc():
                 # LDIR/LDDR with BC != 1: WZ = instruction address + 1
@@ -1091,14 +1107,15 @@ class Z80:
         def _cpi_like(c, inc, repeat):
             v = c.bus.read(c.get_hl())
             _, f = c._flags_sub(c.a, v, 0)
-            if c.a == v:
-                pass
-            # Y/X from the (A - value - half-borrow) quirk, per "Undocumented
-            # Z80": F5 := bit 3, F3 := bit 1 of the nibble result.
+            # CPI/CPD keep C and use BC-1 for PV; the SUB carry/overflow are
+            # discarded.  Undocumented X/Y come from n = A - (HL) - H with
+            # YF = bit 1 of n and XF = bit 3 of n (Sean Young / ZEX).
+            f &= ~(F_C | F_PV | F_X | F_Y)
+            f |= c.f & F_C
             half = (c.a & 0x0F) - (v & 0x0F) < 0
             q = (c.a - v - (1 if half else 0)) & 0xFF
-            c.f &= ~(F_X | F_Y)
-            c.f |= (F_Y if q & 0x08 else 0) | (F_X if q & 0x02 else 0)
+            f |= (F_Y if q & 0x02 else 0) | (F_X if q & 0x08 else 0)
+            c.f = f
             c.set_hl((c.get_hl() + (1 if inc else -1)) & 0xFFFF)
             c.set_bc((c.get_bc() - 1) & 0xFFFF)
             c.f |= (F_PV if c.get_bc() else 0)
@@ -1172,6 +1189,25 @@ class Z80:
         ed[0xAB] = (lambda c: _outi_like(c, False, False), 12)
         ed[0xB3] = (lambda c: _outi_like(c, True, True), 12)
         ed[0xBB] = (lambda c: _outi_like(c, False, True), 12)
+        # RLD / RRD: rotate the low nibble of A through (HL)'s two nibbles.
+        def _rld_rrd(c, left):
+            addr = c.get_hl()
+            c.wz = (addr + 1) & 0xFFFF
+            v = c.bus.read(addr)
+            alo = c.a & 0x0F
+            if left:  # RLD: A.lo <- (HL).hi, (HL) <- old (HL).lo : A.lo
+                c.bus.write(addr, ((v & 0x0F) << 4) | alo)
+                na = (c.a & 0xF0) | (v >> 4)
+            else:      # RRD: A.lo <- (HL).lo, (HL) <- A.lo : old (HL).hi
+                c.bus.write(addr, (alo << 4) | (v >> 4))
+                na = (c.a & 0xF0) | (v & 0x0F)
+            f = c.f & F_C
+            f |= c._szxy(na)
+            if c._parity8[na]:
+                f |= F_PV
+            c.a, c.f = na, f
+        ed[0x67] = (lambda c: _rld_rrd(c, False), 18)   # RRD
+        ed[0x6F] = (lambda c: _rld_rrd(c, True), 18)    # RLD
         # EX (SP),IX under DD is handled by the base table + prefix.
         # All other ED xx opcodes: behave like two NOPs, burn 8 T.
         for code in range(0x100):
