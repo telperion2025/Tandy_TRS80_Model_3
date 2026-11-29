@@ -37,7 +37,7 @@ SECTOR_DELAY = 1_000
 COMMAND_DELAY = 64
 DEFAULT_INDEX_PERIOD = 200_000      # 300 RPM, 200 ms/revolution
 DEFAULT_INDEX_WIDTH = 1_000
-WATCHDOG_CYCLES = 1_024             # DRQ must be served within one byte time [C]
+WATCHDOG_CYCLES = 1_024             # hardware wait-state cap, not a byte time [C]
 MAX_TRACK_BYTES = 0x4000            # largest DMK track buffer we accept
 
 REG_STATUS = 0
@@ -48,6 +48,14 @@ REG_DATA = 3
 
 class WD1793:
     """Register-level WD1793 with four optional drives."""
+
+    # Per-controller timings, in 1 MHz FDC cycles, kept as class attributes so
+    # a compatible controller can override them without touching this law.
+    # Defaults are the Model III FD1793 values: 6/12/20/40 ms steps, 30 ms
+    # head-load settle and 15 ms Type II/III E settle.  [C per FD1793 sheet]
+    step_cycles = STEP_CYCLES
+    head_load_cycles = HEAD_LOAD_CYCLES
+    settle_cycles = DELAY_15MS_CYCLES
 
     def __init__(self, bus=None, index_period: int = DEFAULT_INDEX_PERIOD,
                  index_width: int = DEFAULT_INDEX_WIDTH):
@@ -119,6 +127,10 @@ class WD1793:
         """Write the DRVSEL latch at port 0xF4 [C per TRM p. 20]."""
         self.density = 1 if value & 0x80 else 0
         self.wait_states = bool(value & 0x40)
+        # WD1773 pin 20 is muxed: RDY normally, ENP (host precomp) only while
+        # WG is true.  Latch the host bit, but apply no cycle-exact flux
+        # precomp, and never let bit 5 alone clear NOT_READY -- only the
+        # drive-select lines below control that.  [C per WD177X data sheet]
         self.precomp = bool(value & 0x20)
         self.side = 1 if value & 0x10 else 0
         lines = value & 0x0F
@@ -158,8 +170,9 @@ class WD1793:
                 if not self._queue and self._write_data is None \
                         and self._write_track is None:
                     self._finish()
-        # The 179x latches LOST DATA if DRQ is not serviced within a byte
-        # time; the Model III hardware watchdog caps this at 1024 FDC cycles.
+        # The 179x latches LOST DATA if DRQ is not serviced in time.  On the
+        # Model III the limit is a 1024-FDC-cycle hardware wait-state cap,
+        # not the nominal byte time; keep the fixed watchdog unchanged.  [C]
         if self._queue and self.cycles - self._drq_at >= WATCHDOG_CYCLES:
             self._queue.clear()
             self._schedule_done(LOST_DATA)
@@ -194,7 +207,7 @@ class WD1793:
             self._finish(done['bits'])
 
     def _load_queue(self, data, ranges=None) -> None:
-        """Stage read bytes for DRQ and stamp the byte-time watchdog."""
+        """Stage read bytes for DRQ and stamp the hardware-capped watchdog."""
         self._queue = list(data)
         self._sector_ranges = list(ranges or [])
         self._queue_pos = 0
@@ -235,7 +248,7 @@ class WD1793:
         if self._queue:
             self.data = self._queue.pop(0)
             self._queue_pos += 1
-            # Every serviced byte rearms the DRQ byte-time watchdog.
+            # Every serviced byte rearms the hardware-capped DRQ watchdog.
             self._drq_at = self.cycles
             for start, end, sector_id in self._sector_ranges:
                 if start < self._queue_pos <= end:
@@ -295,11 +308,12 @@ class WD1793:
     # ------------------------------------------------------------ type I
     def _type_i(self, cmd: int) -> None:
         op = cmd & 0xF0
-        delay = STEP_CYCLES[cmd & 0x03]
+        delay = self.step_cycles[cmd & 0x03]
         head = HEAD_LOADED if cmd & 0x08 else 0
         verify = bool(cmd & 0x04)
         if head:
-            delay += HEAD_LOAD_CYCLES
+            # 30 ms V/head-load settle on both FD1793 and WD1773.  [C]
+            delay += self.head_load_cycles
 
         def action():
             physical = self._physical[self.selected] \
@@ -352,11 +366,11 @@ class WD1793:
     def _type_ii(self, cmd: int) -> None:
         # Type II command bits [C per FD1793 data sheet]:
         #   b4 m = multiple records, b3 S = side compare value,
-        #   b2 E = 15 ms settle delay, b1 C = side-compare enable,
-        #   b0 a0 = deleted DAM on writes (reserved on reads).
+        #   b2 E = extended settle (15 ms FD1793 / 30 ms WD1773),
+        #   b1 C = side-compare enable, b0 a0 = deleted DAM on writes.
         high = cmd & 0xF0
         writing = high in (0xA0, 0xB0)
-        settle = DELAY_15MS_CYCLES if cmd & 0x04 else 0
+        settle = self.settle_cycles if cmd & 0x04 else 0
         compare_side = bool(cmd & 0x02)
         side = (cmd >> 3) & 1 if compare_side else self.side
         multi = bool(cmd & 0x10)
@@ -441,10 +455,11 @@ class WD1793:
 
     # ---------------------------------------------------------- type III
     def _type_iii(self, cmd: int) -> None:
-        # Type III [C per FD1793 data sheet]: b2 E is a 15 ms settle delay;
-        # the opcodes are C0 Read Address, E0 Read Track, F0 Write Track.
+        # Type III [C per 179x data sheet]: b2 E is an extended settle
+        # (15 ms FD1793 / 30 ms WD1773); opcodes C0 Read Address,
+        # E0 Read Track, F0 Write Track.
         high = cmd & 0xF0
-        settle = DELAY_15MS_CYCLES if cmd & 0x04 else 0
+        settle = self.settle_cycles if cmd & 0x04 else 0
         drive = self.get_drive()
         self._type = 'III'
         self.busy = True
@@ -548,3 +563,17 @@ class WD1793:
             self._status_bits |= NOT_READY
         # D0 terminates without an interrupt; D8 raises INTRQ immediately.
         self._set_intrq(bool(cmd & 0x08))
+
+
+class WD1773(WD1793):
+    """WD1773: register-compatible with the WD1793, with different timings.
+
+    At 1 MHz the WD1773 step rates are 6/12/20/30 ms and its E/V settle is
+    30 ms; the Model III FD1793 keeps 6/12/20/40 ms and 15 ms E.  Command,
+    status, DRQ and INTRQ behaviour is inherited unchanged.  [C per WD177X
+    data sheet, cross-checked against MAME and xtrs]
+    """
+
+    step_cycles = (6_000, 12_000, 20_000, 30_000)
+    settle_cycles = 30_000
+    # head_load_cycles stays at 30 ms (30_000) on both controllers.

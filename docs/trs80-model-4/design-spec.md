@@ -12,7 +12,9 @@ of the existing `machine/` layers.
 
 Out of scope for v1: the 68000/Z800 upgrade paths, hard-disk controllers,
 the 4P modem slot, the Misosys/Montezuma aftermarket ROMs, and gate-level
-accuracy. The Model 4P (luggable) and 4D differences are cosmetic to us —
+accuracy. The preserved Montezuma CP/M 2.2 *system disk* is used only as a
+boot validation reference; no aftermarket ROM is required. The Model 4P
+(luggable) and 4D differences are cosmetic to us —
 the one functional 4P difference that matters: **no cassette port**
 (cassette-aux audio routes to the internal speaker in Model III mode) [C].
 
@@ -122,13 +124,15 @@ page-0/page-1 order at `0xF800`.
 4. **M4-3 — WD177x floppy (COMPLETE for curated images)**: synthetic-disk boot
    through the real ROM (MINIDOS method) is covered by the unchanged Stage 4
    suite. The preserved TRSDOS 6.02.01 / LS-DOS 6.03.01 images boot through the
-   inherited WD1793 port law, accept `01/01/80` (plus `12:00:00` for LS-DOS)
-   and reach `TRSDOS Ready` / `LS-DOS Ready`; `tests/test_model4.py dos`
-   verifies this. The inherited WD1793 law is sufficient for these boots once
-   `DR` is writable while BUSY, as on real hardware. The clean-room ROM/disk
-   pair in `machine/model4_synthetic.py` provides a portable Model 4 bootstrap
-   and is covered by `tests/test_model4.py synthrom`; only exact WD1773
-   step/precomp timing remains open.
+   shared 179x port law with the Model 4 WD1773 timing profile, accept
+   `01/01/80` (plus `12:00:00` for LS-DOS) and reach `TRSDOS Ready` /
+   `LS-DOS Ready`; `tests/test_model4.py dos` verifies this. The shared law is
+   sufficient for these boots once `DR` is writable while BUSY, as on real
+   hardware. The clean-room ROM/disk pair in `machine/model4_synthetic.py`
+   provides a portable Model 4 bootstrap and is covered by
+   `tests/test_model4.py synthrom`. The WD1773 profile uses 30 ms r=3 steps
+   and 30 ms E/V settle while the Model III FD1793 keeps 40 ms/15 ms
+   (`tests/test_wd1773.py`); flux-level precomp is intentionally unmodelled.
 5. **M4-4 — CP/M (COMPLETE)**: the curated CP/M 3 image boots to `A>`, runs
    `DIR` and executes the on-disk `DATE.COM` application, returning to the
    prompt (`tests/test_model4.py cpm`). The preserved Montezuma CP/M 2.2

@@ -23,6 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from z80 import Z80                    # noqa: E402
 from machine.bus import Model3Bus      # noqa: E402
+from machine.fdc import WD1773         # noqa: E402
 from machine.keyboard import Keyboard  # noqa: E402
 from machine.video import Video        # noqa: E402
 from machine.model3 import Model3, load_rom as load_model3_rom  # noqa: E402
@@ -50,6 +51,9 @@ ROM_SIZE = 0x3800
 
 class Model4Bus(Model3Bus):
     """Model 4 address space and OPREG/mode-latch emulation."""
+
+    # The Model 4 FDC is a WD1773: 30 ms step r=3 and 30 ms E/V settle.
+    fdc_class = WD1773
 
     def __init__(self, rom: bytes, ram_size: int = 0x10000,
                  fdc: bool = False):

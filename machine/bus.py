@@ -36,6 +36,10 @@ VIDEO_ROWS_50HZ = 26
 class Model3Bus(Bus):
     """The Model III address space, separate from the CPU core."""
 
+    # FDC variant: Model III uses the FD1793; Model 4 overrides this with
+    # the WD1773.  Both share the register/command law.
+    fdc_class = WD1793
+
     def __init__(self, rom: bytes, ram_size: int = 0xC000,
                  fdc: bool = False):
         # 14K ROM image, already the verified Rev C binary.
@@ -104,7 +108,7 @@ class Model3Bus(Bus):
         # Diskless is the default.  Creating the bus with fdc=True (or
         # explicitly mounting a disk) installs the controller; with no FDC
         # fitted the 0xF0-0xF3 window keeps floating high for the ROM probe.
-        self.fdc = WD1793(self) if fdc else None
+        self.fdc = self.fdc_class(self) if fdc else None
 
         # --- RTC --------------------------------------------------------------
         # Set by Model3.tick_rtc(); read as status bit 2 of port 0xE0,
@@ -344,9 +348,9 @@ class Model3Bus(Bus):
 
     # ------------------------------------------------------- Stage 4 wiring
     def attach_fdc(self) -> WD1793:
-        """Install the optional WD1793; a bare machine stays diskless."""
+        """Install the optional FDC; a bare machine stays diskless."""
         if self.fdc is None:
-            self.fdc = WD1793(self)
+            self.fdc = self.fdc_class(self)
         return self.fdc
 
     def mount_disk(self, drive: int, image) -> None:
