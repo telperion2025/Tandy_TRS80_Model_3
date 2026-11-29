@@ -38,6 +38,10 @@ def test_memory_law():
     bus.write(0, 0xFF)
     check("boot strap is read-only while enabled", bus.read(0) == 0x3E)
     check("unconnected ROM high half floats high", bus.read(0x800) == 0xFF)
+    full = Model2Bus(b'')
+    full.write(0x800, 0x5A)                # 0800-0FFF is RAM under the ROM
+    check("RAM above 2K strap is writable with ROM enabled",
+          full.read(0x800) == 0x5A)
     bus.port_out(PORT_ROM_ENABLE, 0)      # bank ROM out
     bus.write(0x80, 0xA5)
     check("low RAM writable once ROM is disabled", bus.read(0x80) == 0xA5)
@@ -61,6 +65,7 @@ def test_ports():
     check("unmapped port floats high", bus.port_in(0x1234) == 0xFF)
     bus.port_out(0x1234, 0x5A)
     check("port write latches", bus.port_in(0x1234) == 0x5A)
+    check("upper port byte ignored for decode", bus.port_in(0x34) == 0x5A)
     check("full port word preserved", 0x1234 in bus.ports)
 
     check("F9 reset enables ROM", bus.rom_enabled)

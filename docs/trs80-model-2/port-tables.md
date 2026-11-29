@@ -11,7 +11,7 @@ the Z80 port word is ignored [C].
 
 | Address | Meaning |
 |---|---|
-| `0x0000–0x0FFF` | Boot ROM window when `0xF9` D0 = 1; only `0x0000–0x07FF` is chip-selected. ROM1CE (`0x0800–0x0FFF`) is not connected. |
+| `0x0000–0x0FFF` | Boot ROM window when `0xF9` D0 = 1; only `0x0000–0x07FF` is chip-selected. ROM1CE (`0x0800–0x0FFF`) is not connected, so that half of the window remains ordinary RAM. |
 | `0x0000–0x7FFF` | Base RAM / page 0. |
 | `0x8000–0xFFFF` | Upper 32K bank, pages 1–15 selected by `0xFF` D3–D0. Bank value is write-only (not readable back). |
 | `0xF800–0xFFFF` | 2K video RAM when `0xFF` D7 = 1; overlays the upper bank window. |

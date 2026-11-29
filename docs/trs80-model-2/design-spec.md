@@ -119,9 +119,11 @@ is not possible because `0xFF` D3–D0 are write-only [C].
    are in place; WD1791 wiring and mixed FM/MFM DMK media are implemented in
    `model2/fdc.py` and `model2/disk.py`. Still open: real keyboard code map,
    clean-room font table and Tk `--model m2` frontend entry.
-4. **M2-3 — DOS acceptance**: TRSDOS II 4.x / CP/M boot from the preserved
-   system-disk images (the synthetic clean-room sector remains a Stage M2-1
-   intermediate check, not the ceiling).
+4. **M2-3 — DOS acceptance**: synthetic bootstrap is implemented in
+   `model2/synthetic.py` and boots a clean-room 8" DMK to a banner plus
+   synthetic directory listing (`tests/test_model2_boot.py`). Still open:
+   TRSDOS II 4.x / CP/M boot from preserved system-disk images. The synthetic
+   sector remains an intermediate check, not the ceiling.
 
 ## 6. Acceptance targets
 

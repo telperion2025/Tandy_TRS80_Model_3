@@ -14,7 +14,7 @@ from .fdc import WD1791
 from .spec import (
     ADDRESS_SPACE, PORT_FDC_COMMAND, PORT_FDC_DATA, PORT_FDC_DRIVE,
     PORT_FDC_SECTOR, PORT_FDC_STATUS, PORT_FDC_TRACK, PORT_KEYBOARD_CRTC,
-    PORT_RTC_CLEAR, PORT_ROM_ENABLE, PORT_STATUS_BANK, ROM_WINDOW,
+    PORT_RTC_CLEAR, PORT_ROM_ENABLE, PORT_STATUS_BANK, ROM_SIZE,
     VRAM_BASE, VRAM_SIZE,
 )
 
@@ -52,7 +52,9 @@ class Model2Bus(Bus):
 
     # ------------------------------------------------------------- memory
     def _in_rom_window(self, addr: int) -> bool:
-        return addr < ROM_WINDOW and self.rom_enabled
+        # Only the low 2K of the 4K decoded window is chip-selected; 0800-0FFF
+        # remains RAM even while the boot strap is enabled. [C]
+        return addr < ROM_SIZE and self.rom_enabled
 
     def _in_vram_window(self, addr: int) -> bool:
         return addr >= VRAM_BASE and self.vram_enabled
@@ -103,7 +105,10 @@ class Model2Bus(Bus):
 
     # --------------------------------------------------------------- ports
     def port_in(self, port: int) -> int:
-        port &= 0xFFFF
+        # The upper byte of the Z80 port word is ignored by Model II address
+        # decoding [C].  Keep the full word in ``ports`` for diagnostics, but
+        # select devices and latches by the low eight bits only.
+        port &= 0xFF
         if port == PORT_KEYBOARD_CRTC:
             self.keyboard_irq = False     # [C] read clears keyboard IRQ
             return self.keyboard_code
@@ -134,8 +139,10 @@ class Model2Bus(Bus):
         return self.ports.get(port, 0xFF)
 
     def port_out(self, port: int, value: int) -> None:
-        port &= 0xFFFF
+        full_port = port & 0xFFFF
+        port &= 0xFF
         value &= 0xFF
+        self.ports[full_port] = value
         self.ports[port] = value
         if port == PORT_ROM_ENABLE:
             self.rom_enabled = bool(value & 0x01)
