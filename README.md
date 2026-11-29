@@ -311,11 +311,20 @@ and host-key coverage; external trs80gp timing cross-check complete.**
   `--ei`, `--fdc`, `--rom`, `--scale` and `--no-boot` are also available).
   Model 4 starts in the 64×16 compatibility grid and switches to 80×24 when
   software sets OPREG bit 2.
+- `ui/curses_frontend.py` — a text frontend over the same controller, for
+  terminals without Tk. It renders `screen_text()` plus a status/key-help
+  line; printable keys use the ROM shift tables and arrows/F1-F3/CLEAR/BREAK
+  use curses key codes. Run it with
+  `python3 -m ui.curses_frontend --model m3` (or `m4`, `m1`, `--fdc`, `--rom`).
+  F10 or Ctrl-C quits.
 - `tests/test_stage6_frontend.py` — headless acceptance: key-map/rendering
   helpers, plus real-ROM boots, host typing, CSAVE → CAS/WAV → CLOAD → LIST for
   both models, MODSEL views, save-state round trips, and printer/sound capture
   with WAV export.
   `python3 -m tests.test_stage6_frontend`
+- `tests/test_curses_frontend.py` — headless checks for curses key mapping,
+  terminal grid rendering and Model 4 80×24 text.
+  `python3 -m tests.test_curses_frontend`
 
 ROM sources and behavioural oracles are curated in
 `resources/trs80-model-1.md`; ROM hashes and provenance in
@@ -376,7 +385,8 @@ Model I/III awaits preserved system-disk images. Model 4 TRSDOS 6 / LS-DOS
 policy; booting them (M4-3/M4-4) and synthetic equivalents remain open. The
 Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter frontend in
 `ui/` supports all three machines, including optional line-printer and
-cassette-aux sound panels; a curses frontend remains open.
+cassette-aux sound panels, and `ui/curses_frontend.py` provides the same
+machine control in a terminal when Tk is unavailable.
 
 ## ROM and disk-image policy
 
