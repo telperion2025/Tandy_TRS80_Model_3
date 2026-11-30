@@ -1,0 +1,9 @@
+# Bytecode caches (never commit)
+__pycache__/
+*.pyc
+
+# Stray debug bus-trace artifacts (tools/compare_trs80gp_trace.py output)
+bus-trace-*.txt
+
+# Decoded ROM binaries (generated from roms/*.rom.b64, never committed)
+roms/*.rom

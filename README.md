@@ -365,8 +365,9 @@ Each fix has a regression check in `tests/test_z80_core.py`.
 - `BIT` X/Y is settled: register forms use the operand byte, memory forms use
   WZ/MEMPTR bits 13/11. `tools/bit_flags_probe.py` matches trs80gp 2.5.8 on
   64 cases; INI/IND and OUTI/OUTD undocumented flags are settled too.
-- Video wait states remain a flat +6 T penalty on the Model III; exact
-  M-cycle alignment is still deferred (Model I has no video wait states).
+- Video wait states are cycle-level (commit 0e28dfd): `machine/bus.py`
+  models the fitted BLANK* window per trs80gp 2.5.8 traces, with regression
+  in `tests/test_video_timing.py` (Model I has no video wait states).
 - Model I: BREAK verified as a plain matrix key (6, bit 2; no NMI path)
   and at READY through the real ROMs (Level I reprints `READY`, Level II
   re-prompts with `>`; both abandon a partial line). Cassette unit select
@@ -377,12 +378,14 @@ Each fix has a regression check in `tests/test_z80_core.py`.
   cassette-aux sound are in place, and Stage 5 adds `.cas`/`.wav`
   import/export for both cassette dialects.
 
-Next: the remaining approximation is flat Model III video wait states; the
-generic boot/`PRINT 9` trace does not exercise it. Floppy hardware is in
+Next: the timing approximations are closed: R register, `BIT` X/Y and
+Model III video wait states are all trs80gp-verified. Floppy hardware is in
 place, but real TRSDOS 1.3 / LDOS / NEWDOS / DOSPLUS boot validation on the
 Model I/III awaits preserved system-disk images. Model 4 TRSDOS 6 / LS-DOS
 6.3 / CP/M 3 development disks are now curated under the ROM and disk-image
-policy; booting them (M4-3/M4-4) and synthetic equivalents remain open. The
+policy; they boot end to end (`tests/test_model4.py`: TRSDOS 6 and LS-DOS 6.03
+to the command prompt with date/time entry, CP/M Plus 3.0 to `A>` running
+disk commands); wider application soak testing remains open. The
 Model I TRSDOS 2.3 path also lacks an EI boot ROM. The Tkinter frontend in
 `ui/` supports all three machines, including optional line-printer and
 cassette-aux sound panels, and `ui/curses_frontend.py` provides the same
