@@ -27,10 +27,12 @@ import hashlib
 import json
 import math
 import os
+import stat
+import tempfile
 from datetime import datetime
 
-STATE_VERSION = 3
-MAGIC = b"TRS80STATE3\n"
+STATE_VERSION = 4
+MAGIC = b"TRS80STATE4\n"
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_NESTING = 64
 MAX_ITEMS = 1_000_000
@@ -49,15 +51,19 @@ CPU_8_KEYS = frozenset({
     "i", "r", "_pfx",
 })
 CPU_IM_MAX = 2
-CPU_EXTRA_MAX = 0xFFFF
+# The core only ever writes 0, 5, 6 or 7 extra T-states for taken branches and
+# repeat instructions; a larger value would inject bogus timing after resume.
+CPU_EXTRA_MAX = 7
 
+# Model II ``port_out`` records both the full 16-bit port word and its low-byte
+# alias, so port-map keys are 16-bit even though port values stay bytes.
+PORT_KEY_MAX = 0xFFFF
 BUS_8_KEYS = frozenset({
     "irq_latch", "irq_status", "irq_mask", "nmi_mask",
     "cas_in_level", "cas_in_bit500", "cas_in_bit1500", "cas_out",
     "printer_status", "drvsel", "opreg", "crtc_select", "bank",
-    "keyboard_code", "crtc_address",
+    "keyboard_code", "crtc_address", "interrupt_vector",
 })
-BUS_16_KEYS = frozenset({"interrupt_vector"})
 
 CPU_KEYS = (
     "a", "f", "b", "c", "d", "e", "h", "l",
@@ -640,8 +646,6 @@ def restore(machine, snapshot: dict) -> None:
         _validate_scalar(value, getattr(bus, key), label, nonnegative=True)
         if key in BUS_8_KEYS:
             _validate_int_range(value, label, 0, 0xFF)
-        elif key in BUS_16_KEYS:
-            _validate_int_range(value, label, 0, 0xFFFF)
 
     bus_ports = None
     if "bus_ports" in snapshot:
@@ -658,7 +662,7 @@ def restore(machine, snapshot: dict) -> None:
         for key, value in bus_ports.items():
             _validate_scalar(key, ref_key, "port map key",
                              nonnegative=True)
-            _validate_int_range(key, "port map key", 0, 0xFF)
+            _validate_int_range(key, "port map key", 0, PORT_KEY_MAX)
             _validate_scalar(value, ref_value, f"port map[{key}]",
                              nonnegative=True)
             _validate_int_range(value, f"port map[{key}]", 0, 0xFF)
@@ -717,15 +721,18 @@ def restore(machine, snapshot: dict) -> None:
                                "keyboard")
 
     cassette = snapshot["cassette"]
+    target_cassette = getattr(bus, "cassette", None)
+    if (cassette is None) != (target_cassette is None):
+        raise ValueError("save state cassette configuration does not match")
     if cassette is not None:
-        if getattr(bus, "cassette", None) is None:
-            raise ValueError("save state cassette configuration does not match")
-        cassette = _validate_block(cassette, bus.cassette, "cassette")
+        cassette = _validate_block(cassette, target_cassette, "cassette")
 
     output = snapshot["printer_output"]
     if not isinstance(output, list) or any(
             type(byte) is not int or not 0 <= byte <= 0xFF for byte in output):
         raise ValueError("save-state printer output is not a list of bytes")
+    if not hasattr(bus, "printer_output") and output:
+        raise ValueError("save state printer output does not match the machine")
 
     fdc = getattr(bus, "fdc", None)
     saved_fdc = snapshot["fdc"]
@@ -776,10 +783,11 @@ def restore(machine, snapshot: dict) -> None:
         if getattr(bus, "clock", None) is None:
             raise ValueError("save state clock configuration does not match")
         saved_clock = _require_dict(snapshot["ei_clock"], "EI clock")
+        if "_now" not in saved_clock:
+            raise ValueError("save-state EI clock timestamp is missing")
         ei_clock = _validate_block(saved_clock, bus.clock, "EI clock",
                                    skip=frozenset({"_now"}))
-        if "_now" in saved_clock:
-            ei_clock_now = _validate_datetime(saved_clock["_now"], "EI clock")
+        ei_clock_now = _validate_datetime(saved_clock["_now"], "EI clock")
 
     saved_ctc = snapshot["ctc"]
     ctc = getattr(bus, "ctc", None)
@@ -851,10 +859,37 @@ def restore(machine, snapshot: dict) -> None:
 
 
 def save_file(machine, path: str | os.PathLike[str]) -> dict:
-    """Capture state, write a strict JSON document, and return the snapshot."""
+    """Capture state, atomically write a strict document, return the snapshot.
+
+    Encoding happens before any file is opened, and the destination is only
+    replaced after the temporary file is complete.  A write failure therefore
+    leaves the previous snapshot intact instead of truncating it.
+    """
     snapshot = capture(machine)
-    with open(path, "wb") as fh:
-        fh.write(encode_document(snapshot))
+    raw = encode_document(snapshot)
+    # Resolve symlinks so replacing the destination updates the file a link
+    # points at, matching the previous ``open(path, 'wb')`` behaviour.
+    target = os.path.realpath(os.fspath(path))
+    directory = os.path.dirname(target) or "."
+    try:
+        existing_mode = stat.S_IMODE(os.stat(target).st_mode)
+    except FileNotFoundError:
+        existing_mode = None
+    fd, temporary = tempfile.mkstemp(prefix=".trs80state-", dir=directory)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if existing_mode is not None:
+            os.chmod(temporary, existing_mode)
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
     return snapshot
 
 

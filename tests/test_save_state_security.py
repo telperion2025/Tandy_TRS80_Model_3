@@ -217,6 +217,8 @@ def test_model2_latches_survive_file_roundtrip():
     for key, value in latches.items():
         setattr(machine.bus, key, value)
     machine.bus.ports[0xEF] = 0x5A
+    # Model II ``port_out`` also records the full 16-bit port word.
+    machine.bus.ports[0x4EEF] = 0x33
     machine.bus.crtc_regs[0x0A] = 0x31
     check("Model II exposes save/load methods",
           hasattr(machine, "save_state") and hasattr(machine, "load_state"))
@@ -232,11 +234,14 @@ def test_model2_latches_survive_file_roundtrip():
             else:
                 setattr(machine.bus, key, 0)
         machine.bus.ports[0xEF] = 0x00
+        machine.bus.ports[0x4EEF] = 0x00
         machine.bus.crtc_regs[0x0A] = 0x00
         load_file(machine, path)
         for key, value in latches.items():
             check("restored " + key, getattr(machine.bus, key) == value)
         check("restored port latch", machine.bus.ports.get(0xEF) == 0x5A)
+        check("restored 16-bit port key",
+              machine.bus.ports.get(0x4EEF) == 0x33)
         check("restored CRTC register", machine.bus.crtc_regs.get(0x0A) == 0x31)
         fresh = Model2(rom, fdc=True)
         load_file(fresh, path)
@@ -244,6 +249,7 @@ def test_model2_latches_survive_file_roundtrip():
               all(getattr(fresh.bus, key) == value
                   for key, value in latches.items())
               and fresh.bus.ports.get(0xEF) == 0x5A
+              and fresh.bus.ports.get(0x4EEF) == 0x33
               and fresh.bus.crtc_regs.get(0x0A) == 0x31)
 
 

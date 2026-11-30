@@ -10,8 +10,11 @@ Usage:
 """
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import os
+import stat
 import sys
 import tempfile
 from datetime import datetime
@@ -19,12 +22,15 @@ from datetime import datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+import state as state_module                                        # noqa: E402
 from model1 import Model1, load_rom as load_model1_rom               # noqa: E402
+from machine.model3 import Model3, load_rom as load_model3_rom       # noqa: E402
 from machine.model4 import Model4, load_rom as load_model4_rom       # noqa: E402
 from model2.ctc import Z80CTC                                      # noqa: E402
-from model2.machine import Model2, load_rom as load_model2_rom      # noqa: E402
-from state import (MAX_FILE_BYTES, MAGIC, capture, decode_document,  # noqa: E402
-                   encode_document, load_file, restore)
+from model2.machine import Model2                                    # noqa: E402
+from state import (MAX_FILE_BYTES, MAGIC, STATE_VERSION, capture,     # noqa: E402
+                   decode_document, encode_document, load_file,
+                   restore, save_file)
 from tools import compare_trs80gp_trace as compare                  # noqa: E402
 from tools import zex_runner as zex                                 # noqa: E402
 from z80 import Bus, Z80                                            # noqa: E402
@@ -70,8 +76,12 @@ def test_codec_document_edges():
     print("save-state document edges:")
     rejects("v2 magic rejected",
             lambda: decode_document(b"TRS80STATE2\n{}"), "not a TRS-80")
+    rejects("v3 magic rejected after schema change",
+            lambda: decode_document(b"TRS80STATE3\n{}"), "not a TRS-80")
     rejects("duplicate JSON member rejected",
-            lambda: decode_document(MAGIC + b'{"version":3,"version":3}'),
+            lambda: decode_document(
+                MAGIC + ('{"version":%d,"version":%d}' %
+                         (STATE_VERSION, STATE_VERSION)).encode()),
             "duplicate key")
     rejects("oversized file rejected",
             lambda: decode_document(MAGIC + b"x" * MAX_FILE_BYTES),
@@ -121,6 +131,48 @@ def test_optional_hardware_blocks_are_symmetric():
             lambda: restore(machine, bad), "optional hardware blocks")
 
 
+def test_cassette_configuration_is_symmetric():
+    print("cassette configuration symmetry:")
+    machine = Model3(load_model3_rom(os.path.join(ROOT, "roms", "model3.rom.b64")))
+    snapshot = capture(machine)
+    bad = copy.deepcopy(snapshot)
+    bad["cassette"] = None
+    before = _fingerprint(machine)
+    rejects("null cassette on cassette-equipped machine rejected",
+            lambda: restore(machine, bad), "cassette configuration")
+    check("cassette rejection is atomic", _fingerprint(machine) == before)
+
+    diskless = Model2(M2_ROM)
+    snapshot = capture(diskless)
+    bad = copy.deepcopy(snapshot)
+    bad["cassette"] = {"motor": True}
+    rejects("cassette block on diskless machine rejected",
+            lambda: restore(diskless, bad), "cassette configuration")
+
+
+def test_printer_output_hardware_symmetry():
+    print("printer capture symmetry:")
+    machine = Model2(M2_ROM)
+    snapshot = capture(machine)
+    check("printerless Model II captures no output",
+          snapshot["printer_output"] == [], repr(snapshot["printer_output"]))
+    bad = copy.deepcopy(snapshot)
+    bad["printer_output"] = [0x41, 0x0A]
+    rejects("printer output on printerless machine rejected",
+            lambda: restore(machine, bad), "printer output does not match")
+
+
+def test_model2_full_port_key_round_trip():
+    print("Model II 16-bit port keys:")
+    source = Model2(M2_ROM, fdc=True)
+    source.bus.ports[0x4EEF] = 0x5A
+    target = Model2(M2_ROM, fdc=True)
+    restore(target, capture(source))
+    check("full port word survives restore",
+          target.bus.ports.get(0x4EEF) == 0x5A,
+          repr(target.bus.ports.get(0x4EEF)))
+
+
 def test_architectural_scalar_ranges():
     print("architectural scalar ranges:")
     machine = Model2(M2_ROM, fdc=True)
@@ -132,6 +184,10 @@ def test_architectural_scalar_ranges():
         ("port value bound", "bus_ports", 0x70, 0x100, "outside 0..255"),
         ("CRTC value bound", "crtc_regs", 1, 0x100, "outside 0..255"),
         ("IM bound", "cpu", "im", 3, "outside 0..2"),
+        ("IM2 vector byte bound", "bus", "interrupt_vector", 0x100,
+         "outside 0..255"),
+        ("instruction timing delta bound", "cpu", "_last_ts_extra", 8,
+         "outside 0..7"),
     )
     for label, section, key, value, needle in cases:
         bad = copy.deepcopy(base)
@@ -142,7 +198,16 @@ def test_architectural_scalar_ranges():
         check(label + " is atomic", _fingerprint(machine) == before)
 
     bad = copy.deepcopy(base)
-    bad["version"] = 3.0
+    bad["bus_ports"][0x10000] = 0x12
+    before = _fingerprint(machine)
+    rejects("16-bit port map key bound rejected",
+            lambda: restore(machine, bad), "port map key")
+    check("port map key rejection is atomic",
+          _fingerprint(machine) == before
+          and machine.bus.ports == dict(base["bus_ports"]))
+
+    bad = copy.deepcopy(base)
+    bad["version"] = float(STATE_VERSION)
     rejects("float version rejected",
             lambda: restore(machine, bad), "unsupported save-state version")
 
@@ -184,6 +249,12 @@ def test_ei_clock_timestamp_survives_resume():
           repr(target.bus.clock.registers))
 
     bad = copy.deepcopy(snapshot)
+    del bad["ei_clock"]["_now"]
+    rejects("missing EI timestamp rejected",
+            lambda: restore(Model1(M1_ROM, ei=True), bad),
+            "timestamp is missing")
+
+    bad = copy.deepcopy(snapshot)
     bad["ei_clock"]["_now"] = "not-a-date"
     rejects("invalid EI timestamp rejected",
             lambda: restore(Model1(M1_ROM, ei=True), bad), "timestamp is invalid")
@@ -201,6 +272,60 @@ def test_load_file_bounds():
             fh.truncate(MAX_FILE_BYTES + 1)
         rejects("oversized file rejected before restore",
                 lambda: load_file(machine, path), "too large")
+
+
+def test_save_file_replaces_atomically():
+    print("save-state file atomicity:")
+    machine = Model2(M2_ROM)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "state.bin")
+        original = b"previous valid snapshot"
+        with open(path, "wb") as fh:
+            fh.write(original)
+        os.chmod(path, 0o644)
+
+        real_replace = state_module.os.replace
+
+        def fail_replace(src, dst):
+            raise OSError("simulated rename failure")
+
+        state_module.os.replace = fail_replace
+        try:
+            try:
+                save_file(machine, path)
+            except OSError as exc:
+                check("rename failure propagates",
+                      "simulated rename failure" in str(exc), str(exc))
+            else:
+                check("rename failure propagates", False, "no exception")
+        finally:
+            state_module.os.replace = real_replace
+
+        with open(path, "rb") as fh:
+            check("previous snapshot survives failed rename",
+                  fh.read() == original)
+        check("temporary file cleaned up",
+              not any(name.startswith(".trs80state-")
+                      for name in os.listdir(tmp)))
+
+        save_file(machine, path)
+        with open(path, "rb") as fh:
+            check("successful save replaces destination",
+                  fh.read().startswith(MAGIC))
+        check("existing file mode preserved",
+              stat.S_IMODE(os.stat(path).st_mode) == 0o644,
+              oct(stat.S_IMODE(os.stat(path).st_mode)))
+
+        linked = os.path.join(tmp, "linked.state")
+        link = os.path.join(tmp, "link.state")
+        with open(linked, "wb") as fh:
+            fh.write(b"stale")
+        os.symlink(linked, link)
+        save_file(machine, link)
+        check("symlink itself preserved", os.path.islink(link))
+        with open(linked, "rb") as fh:
+            check("save through symlink updates its target",
+                  fh.read().startswith(MAGIC))
 
 
 def test_zex_checkpoint_scalar_and_evidence_edges():
@@ -249,8 +374,22 @@ def test_trace_empty_file_and_selector_strictness():
                 lambda: compare.load_reference(path), "no usable trace lines")
 
     from tests import test_model1_polish as suite
-    rc = suite.main(["bogus", "all"])
-    check("mixed unknown/valid selectors rejected", rc == 1, rc)
+
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        rc = suite.main(["bogus"])
+    check("unknown selector rejected", rc == 1, rc)
+    check("unknown selector explains valid choices",
+          "unknown selector" in stderr.getvalue()
+          and "timing" in stderr.getvalue(), stderr.getvalue().strip())
+
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        rc = suite.main(["bogus", "all"])
+    check("extra selectors rejected", rc == 1, rc)
+    check("extra selector uses arity message",
+          "expected at most one selector" in stderr.getvalue(),
+          stderr.getvalue().strip())
 
 
 class _VectorBus(Bus):
@@ -335,10 +474,14 @@ TESTS = {
     "codec": test_codec_document_edges,
     "vram": test_vram_page_length_is_validated,
     "optional": test_optional_hardware_blocks_are_symmetric,
+    "cassette": test_cassette_configuration_is_symmetric,
+    "ports": test_model2_full_port_key_round_trip,
+    "printer": test_printer_output_hardware_symmetry,
     "scalars": test_architectural_scalar_ranges,
     "ctc": test_ctc_validator_is_directly_strict,
     "clock": test_ei_clock_timestamp_survives_resume,
     "file": test_load_file_bounds,
+    "savefile": test_save_file_replaces_atomically,
     "zex": test_zex_checkpoint_scalar_and_evidence_edges,
     "trace": test_trace_empty_file_and_selector_strictness,
     "im0": test_im0_edge_vectors,
