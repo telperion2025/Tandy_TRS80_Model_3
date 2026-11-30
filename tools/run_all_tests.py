@@ -4,8 +4,8 @@
 Runs every ``tests/test_*.py`` module as a script, then the Model 4
 compatibility gate.  The script-style suites keep their historical printed
 output, but their ``check()`` helpers raise on failure, so any failing check
-also makes this runner exit nonzero.  ``python3 -m pytest -q tests`` is
-equivalent for failure detection and uses the same conftest guard.
+also makes this runner exit nonzero.  ``python3 -m pytest -q tests`` uses the
+same conftest guard for failure detection, but does not run the Model 4 gate.
 
 Usage:
     python3 tools/run_all_tests.py

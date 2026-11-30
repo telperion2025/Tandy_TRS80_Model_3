@@ -4,7 +4,8 @@ The historical suites report through a module-level ``FAILURES`` list and a
 ``check()`` helper.  The helpers now also raise immediately, but this fixture
 keeps the guard honest for any older test that still appends directly without
 calling ``check()``.  It makes ``python3 -m pytest -q tests`` equivalent to the
-canonical ``python3 tools/run_all_tests.py`` gate for failure detection.
+canonical gate for test-module failure detection only; it does not run the
+separate Model 4 acceptance gate.
 """
 from __future__ import annotations
 

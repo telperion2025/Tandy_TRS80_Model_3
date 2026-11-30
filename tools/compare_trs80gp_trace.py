@@ -64,9 +64,9 @@ def load_reference(path, ignored_out=None):
                            for n, text in ignored[:3])
         print(f"warning: ignored {len(ignored)} non-trace line(s) in {path} "
               f"({sample})", file=sys.stderr)
-        if not out or len(ignored) > len(out):
-            raise ValueError(f"{path} has more ignored lines than trace lines "
-                             "(truncated or malformed reference)")
+    if not out or (ignored and len(ignored) > len(out)):
+        raise ValueError(f"{path} has no usable trace lines or more ignored "
+                         "lines than trace lines (truncated or malformed reference)")
     if ignored_out is not None:
         ignored_out.extend(ignored)
     return out

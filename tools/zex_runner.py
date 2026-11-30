@@ -131,9 +131,10 @@ def _load_checkpoint(path, cpu, bus, failures_out=None):
         state = decode_document(fh.read())
     if not isinstance(state, dict) or set(state) != CHECKPOINT_FIELDS:
         raise ValueError("ZEX checkpoint fields do not match")
-    if state["kind"] != CHECKPOINT_KIND:
+    if type(state["kind"]) is not str or state["kind"] != CHECKPOINT_KIND:
         raise ValueError("not a ZEX runner checkpoint")
-    if state["version"] != CHECKPOINT_VERSION:
+    if type(state["version"]) is not int \
+            or state["version"] != CHECKPOINT_VERSION:
         raise ValueError("unsupported ZEX checkpoint version")
     saved_cpu = state["cpu"]
     if not isinstance(saved_cpu, dict) or set(saved_cpu) != set(CPU_KEYS):
@@ -165,8 +166,7 @@ def _save_checkpoint(path, cpu, bus, steps, failures=()):
     evidence = list(dict.fromkeys(
         line for line in failures if _is_failure_line(line)
     ))
-    if len(evidence) > MAX_FAILURE_LINES:
-        raise ValueError("too many ZEX failure lines to checkpoint")
+    _check_failure_evidence(evidence)
     state = {
         "kind": CHECKPOINT_KIND,
         "version": CHECKPOINT_VERSION,

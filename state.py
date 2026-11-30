@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import os
+from datetime import datetime
 
 STATE_VERSION = 3
 MAGIC = b"TRS80STATE3\n"
@@ -37,6 +38,26 @@ MAX_STRING_CHARS = 4 * 1024 * 1024
 MAX_INT_BITS = 1024
 MAX_SCALAR_INT = 1 << 40
 MAX_SCALAR_FLOAT = 1e15
+
+# Architectural widths.  The generic bounds above keep documents safe, but a
+# 16-bit PC or an 8-bit latch should never carry a 2^35 value just because it
+# fits the generic integer cap.
+CPU_16_KEYS = frozenset({"ix", "iy", "sp", "pc", "wz"})
+CPU_8_KEYS = frozenset({
+    "a", "f", "b", "c", "d", "e", "h", "l",
+    "a_", "f_", "b_", "c_", "d_", "e_", "h_", "l_",
+    "i", "r", "_pfx",
+})
+CPU_IM_MAX = 2
+CPU_EXTRA_MAX = 0xFFFF
+
+BUS_8_KEYS = frozenset({
+    "irq_latch", "irq_status", "irq_mask", "nmi_mask",
+    "cas_in_level", "cas_in_bit500", "cas_in_bit1500", "cas_out",
+    "printer_status", "drvsel", "opreg", "crtc_select", "bank",
+    "keyboard_code", "crtc_address",
+})
+BUS_16_KEYS = frozenset({"interrupt_vector"})
 
 CPU_KEYS = (
     "a", "f", "b", "c", "d", "e", "h", "l",
@@ -344,6 +365,12 @@ def _validate_scalar(value, reference, label: str,
         raise ValueError(f"save-state {label} is not a bounded int")
 
 
+def _validate_int_range(value, label: str, low: int, high: int) -> None:
+    """Enforce an architectural width after the generic scalar shape check."""
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f"save-state {label} is outside {low}..{high}")
+
+
 def _validate_untyped(value, label: str, depth: int = 0) -> None:
     """Validate a plain value when an empty container gives no type hint."""
     if depth > MAX_NESTING:
@@ -429,10 +456,14 @@ def _target_keys(target, skip: frozenset[str] = frozenset()) -> set[str]:
 def _validate_block(saved, target, label: str,
                     skip: frozenset[str] = frozenset()) -> dict:
     block = _require_dict(saved, label)
-    _require_keys(block, _target_keys(target, skip), label)
-    for key, value in block.items():
+    # Skipped fields may still be serialized with special encoding (for
+    # example the EI clock's host timestamp).  Ignore them here so the caller
+    # can decode them separately and still get an exact architectural match.
+    filtered = {key: value for key, value in block.items() if key not in skip}
+    _require_keys(filtered, _target_keys(target, skip), label)
+    for key, value in filtered.items():
         _validate_like(value, getattr(target, key), f"{label}.{key}")
-    return block
+    return filtered
 
 
 def _require_bytes(value, label: str) -> bytes:
@@ -446,6 +477,36 @@ def _require_hex_digest(value, label: str) -> str:
             or any(char not in _HEX for char in value.lower()):
         raise ValueError(f"save-state {label} is not a SHA-256 digest")
     return value
+
+
+def _expected_optional_keys(bus) -> set[str]:
+    """Optional blocks whose presence is determined by the target hardware."""
+    expected = set()
+    if hasattr(bus, "memory"):
+        expected.add("memory")
+    if hasattr(bus, "vram_pages"):
+        expected.add("vram_pages")
+    if getattr(bus, "bank_ram", None) is not None:
+        expected.add("bank_ram")
+    if hasattr(bus, "crtc_regs"):
+        expected.add("crtc_regs")
+    if hasattr(bus, "ports"):
+        expected.add("bus_ports")
+    if getattr(bus, "uart", None) is not None:
+        expected.add("ei_uart")
+    if getattr(bus, "clock", None) is not None:
+        expected.add("ei_clock")
+    return expected
+
+
+def _validate_datetime(value, label: str) -> datetime:
+    """Parse a host timestamp without accepting arbitrary objects."""
+    if not isinstance(value, str) or len(value) > 64:
+        raise ValueError(f"save-state {label} timestamp is invalid")
+    try:
+        return datetime.fromisoformat(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"save-state {label} timestamp is invalid") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -511,9 +572,11 @@ def capture(machine) -> dict:
     if getattr(bus, "uart", None) is not None:
         snapshot["ei_uart"] = _plain(bus.uart)
     if getattr(bus, "clock", None) is not None:
-        # ``_now`` is a host datetime used only for initial BCD encoding;
-        # the architectural register values are in ``registers``.
-        snapshot["ei_clock"] = _plain(bus.clock, skip=frozenset({"_now"}))
+        # ``_now`` drives future BCD re-encoding, so it must travel with the
+        # registers or the next timer tick would resurrect the old clock.
+        clock_state = _plain(bus.clock)
+        clock_state["_now"] = bus.clock._now.isoformat()
+        snapshot["ei_clock"] = clock_state
     return snapshot
 
 
@@ -529,7 +592,8 @@ def restore(machine, snapshot: dict) -> None:
     missing = REQUIRED_KEYS - set(snapshot)
     if missing:
         raise ValueError(f"save state is missing fields: {sorted(missing)}")
-    if snapshot["version"] != STATE_VERSION:
+    if type(snapshot["version"]) is not int \
+            or snapshot["version"] != STATE_VERSION:
         raise ValueError(f"unsupported save-state version: {snapshot['version']}")
     if snapshot["kind"] != type(machine).__name__:
         raise ValueError("save state belongs to a different machine")
@@ -537,6 +601,13 @@ def restore(machine, snapshot: dict) -> None:
     digest = hashlib.sha256(bytes(bus.rom)).hexdigest()
     if digest != _require_hex_digest(snapshot["rom_sha256"], "ROM digest"):
         raise ValueError("save state was captured with a different ROM")
+    expected_optionals = _expected_optional_keys(bus)
+    present_optionals = set(OPTIONAL_KEYS) & set(snapshot)
+    if present_optionals != expected_optionals:
+        raise ValueError(
+            "save-state optional hardware blocks do not match "
+            f"(missing={sorted(expected_optionals - present_optionals)}, "
+            f"unexpected={sorted(present_optionals - expected_optionals)})")
 
     # ---- validate everything before touching the machine -----------------
     cpu = _require_dict(snapshot["cpu"], "CPU")
@@ -544,6 +615,15 @@ def restore(machine, snapshot: dict) -> None:
     for key, value in cpu.items():
         _validate_scalar(value, getattr(machine.cpu, key), f"CPU.{key}",
                          nonnegative=True)
+        label = f"CPU.{key}"
+        if key in CPU_16_KEYS:
+            _validate_int_range(value, label, 0, 0xFFFF)
+        elif key in CPU_8_KEYS:
+            _validate_int_range(value, label, 0, 0xFF)
+        elif key == "im":
+            _validate_int_range(value, label, 0, CPU_IM_MAX)
+        elif key == "_last_ts_extra":
+            _validate_int_range(value, label, 0, CPU_EXTRA_MAX)
 
     clock = _require_dict(snapshot["clock"], "clock")
     clock_keys = [key for key in CLOCK_KEYS if hasattr(machine, key)]
@@ -556,8 +636,12 @@ def restore(machine, snapshot: dict) -> None:
     bus_keys = [key for key in BUS_SCALARS if hasattr(bus, key)]
     _require_keys(bus_state, bus_keys, "bus")
     for key, value in bus_state.items():
-        _validate_scalar(value, getattr(bus, key), f"bus.{key}",
-                         nonnegative=True)
+        label = f"bus.{key}"
+        _validate_scalar(value, getattr(bus, key), label, nonnegative=True)
+        if key in BUS_8_KEYS:
+            _validate_int_range(value, label, 0, 0xFF)
+        elif key in BUS_16_KEYS:
+            _validate_int_range(value, label, 0, 0xFFFF)
 
     bus_ports = None
     if "bus_ports" in snapshot:
@@ -574,11 +658,17 @@ def restore(machine, snapshot: dict) -> None:
         for key, value in bus_ports.items():
             _validate_scalar(key, ref_key, "port map key",
                              nonnegative=True)
+            _validate_int_range(key, "port map key", 0, 0xFF)
             _validate_scalar(value, ref_value, f"port map[{key}]",
                              nonnegative=True)
+            _validate_int_range(value, f"port map[{key}]", 0, 0xFF)
 
     ram = _require_bytes(snapshot["ram"], "RAM")
     vram = _require_bytes(snapshot["vram"], "VRAM")
+    if len(ram) != len(bus.ram):
+        raise ValueError("save state RAM size does not match")
+    if len(vram) != len(bus.vram):
+        raise ValueError("save state VRAM size does not match")
     memory = None
     if "memory" in snapshot:
         memory = _require_bytes(snapshot["memory"], "memory")
@@ -593,8 +683,10 @@ def restore(machine, snapshot: dict) -> None:
         if not isinstance(pages, list) or not hasattr(bus, "vram_pages") \
                 or len(pages) != len(bus.vram_pages):
             raise ValueError("save state VRAM layout does not match")
-        for page in pages:
-            _require_bytes(page, "VRAM page")
+        for index, page in enumerate(pages):
+            page_bytes = _require_bytes(page, f"VRAM page {index}")
+            if len(page_bytes) != len(bus.vram_pages[index]):
+                raise ValueError(f"save state VRAM page {index} size does not match")
     elif len(vram) != len(bus.vram):
         raise ValueError("save state VRAM size does not match")
 
@@ -616,8 +708,10 @@ def restore(machine, snapshot: dict) -> None:
         for key, value in crtc_regs.items():
             _validate_scalar(key, ref_key, "CRTC register index",
                              nonnegative=True)
+            _validate_int_range(key, "CRTC register index", 0, 0xFF)
             _validate_scalar(value, ref_value, f"CRTC register {key}",
                              nonnegative=True)
+            _validate_int_range(value, f"CRTC register {key}", 0, 0xFF)
 
     keyboard = _validate_block(snapshot["keyboard"], machine.keyboard,
                                "keyboard")
@@ -673,7 +767,7 @@ def restore(machine, snapshot: dict) -> None:
         peripheral_blocks.append(
             (label, target, _validate_block(saved_block, target, label)))
 
-    ei_uart = ei_clock = None
+    ei_uart = ei_clock = ei_clock_now = None
     if "ei_uart" in snapshot:
         if getattr(bus, "uart", None) is None:
             raise ValueError("save state UART configuration does not match")
@@ -681,8 +775,11 @@ def restore(machine, snapshot: dict) -> None:
     if "ei_clock" in snapshot:
         if getattr(bus, "clock", None) is None:
             raise ValueError("save state clock configuration does not match")
-        ei_clock = _validate_block(snapshot["ei_clock"], bus.clock, "EI clock",
+        saved_clock = _require_dict(snapshot["ei_clock"], "EI clock")
+        ei_clock = _validate_block(saved_clock, bus.clock, "EI clock",
                                    skip=frozenset({"_now"}))
+        if "_now" in saved_clock:
+            ei_clock_now = _validate_datetime(saved_clock["_now"], "EI clock")
 
     saved_ctc = snapshot["ctc"]
     ctc = getattr(bus, "ctc", None)
@@ -745,6 +842,8 @@ def restore(machine, snapshot: dict) -> None:
         for key, value in ei_uart.items():
             setattr(bus.uart, key, copy.deepcopy(value))
     if ei_clock is not None:
+        if ei_clock_now is not None:
+            bus.clock._now = ei_clock_now
         for key, value in ei_clock.items():
             setattr(bus.clock, key, copy.deepcopy(value))
     if ctc is not None:
@@ -761,10 +860,18 @@ def save_file(machine, path: str | os.PathLike[str]) -> dict:
 
 def load_file(machine, path: str | os.PathLike[str]) -> None:
     """Load a snapshot written by :func:`save_file`."""
-    if os.stat(path).st_size > MAX_FILE_BYTES:
+    try:
+        if os.stat(path).st_size > MAX_FILE_BYTES:
+            raise ValueError("save state file is too large")
+        with open(path, "rb") as fh:
+            # A FIFO/device can report size 0 while streaming unlimited data;
+            # read one byte past the cap so decode never buffers more than the
+            # documented maximum.
+            data = fh.read(MAX_FILE_BYTES + 1)
+    except OSError as exc:
+        raise ValueError(f"cannot read save state: {exc}") from exc
+    if len(data) > MAX_FILE_BYTES:
         raise ValueError("save state file is too large")
-    with open(path, "rb") as fh:
-        data = fh.read()
     restore(machine, decode_document(data))
 
 

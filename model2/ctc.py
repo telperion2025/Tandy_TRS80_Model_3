@@ -88,8 +88,9 @@ class Z80CTC:
                 "vector_base", "time_constant_next", "channels"}:
             raise ValueError("save-state CTC fields do not match")
         if type(saved["vector_base"]) is not int \
-                or not 0 <= saved["vector_base"] <= 0xFF:
-            raise ValueError("save-state CTC vector base is not a byte")
+                or not 0 <= saved["vector_base"] <= 0xFF \
+                or saved["vector_base"] & 7:
+            raise ValueError("save-state CTC vector base is not an aligned byte")
         flags = saved["time_constant_next"]
         if not isinstance(flags, list) or len(flags) != 4 \
                 or any(type(flag) is not bool for flag in flags):
@@ -126,6 +127,7 @@ class Z80CTC:
         }
 
     def restore(self, saved: dict) -> None:
+        self.validate_snapshot(saved)
         self.vector_base = int(saved["vector_base"])
         self.time_constant_next = list(saved["time_constant_next"])
         for ch, values in zip(self.channels, saved["channels"]):

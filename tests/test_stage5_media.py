@@ -252,18 +252,11 @@ def test_model3_wav_roundtrip():
 # ---------------------------------------------------------------------------
 def main(argv=None):
     valid = {"all", "unit", "m1", "l1", "m3"}
-    if argv is None:
-        args = list(sys.argv)
-        which = args[1] if len(args) > 1 else "all"
-    else:
-        args = list(argv)
-        # Accept either ["selector"] or a full ["prog", "selector"].
-        if not args:
-            which = "all"
-        elif len(args) > 1 and args[0] not in valid:
-            which = args[1]
-        else:
-            which = args[0]
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) > 1:
+        print("expected at most one selector", file=sys.stderr)
+        return 1
+    which = args[0] if args else "all"
     if which not in valid:
         print(f"unknown selector: {which!r} "
               f"(expected one of: {', '.join(sorted(valid))})", file=sys.stderr)
