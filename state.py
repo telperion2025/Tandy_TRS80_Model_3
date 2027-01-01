@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Versioned, explicit save states for Model I, III and 4 machines.
 
 Only architectural / machine state is serialized.  The ROM is identified by

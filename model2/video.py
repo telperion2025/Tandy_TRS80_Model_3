@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model II 80x24 / 40x24 cell renderer.
 
 The character generator has 128 glyphs addressed by seven data bits; VRAM

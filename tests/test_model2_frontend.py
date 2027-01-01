@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage M2-5 acceptance: Model II through the shared frontend controller."""
 import os
 import sys

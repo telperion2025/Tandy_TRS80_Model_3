@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage M2-4 acceptance: keyboard codes, CRTC, RTC and video attributes."""
 import os
 import sys

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III keyboard matrix (TRM p. 17; map from reference-data.md §3).
 
 Eight rows, selected by address 0x3800 + (1<<row); eight columns returned

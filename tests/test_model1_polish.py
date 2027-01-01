@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """M1-4 Model I polish tests: pixel raster, cassette-aux sound, golden log.
 
 The renderer tests use xtrs CG 1 (stock Model I character generator) as the

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Clean-room Model II boot strap matching the documented TRSDOS handoff.
 
 This is not the preserved ROM dump or a transcription of the reconstructed

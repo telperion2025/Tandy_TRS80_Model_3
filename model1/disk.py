@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Floppy disk images for the Model I Expansion Interface (JV1 and DMK).
 
 Two on-disk formats are supported:

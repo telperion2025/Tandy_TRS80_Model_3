@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Expansion Interface peripherals other than the FDC: RS-232 and clock.
 
 The Radio Shack EI's optional RS-232 board uses I/O ports 0xE8-0xEB with a

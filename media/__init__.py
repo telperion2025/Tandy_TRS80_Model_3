@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage 5 host-side media helpers (CAS/WAV cassette containers)."""
 
 from .cassette_media import (

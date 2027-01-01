@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """The Model I machine: CPU + bus + keyboard + video + scheduler.
 
 Clock: the Model I runs its Z80 at 1.774080 MHz [C].  One 'frame' here is

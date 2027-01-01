@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Settle Z80 R-register increments against trs80gp 2.5.8.
 
 A tiny 12 KB ROM writes a known value to R (ED 4F), executes a probe

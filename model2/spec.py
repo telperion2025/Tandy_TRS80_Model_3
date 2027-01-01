@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model II constants.  Confidence marks follow the house spec style.
 
 Nothing here changes the Z80 core; a different clock is expressed only in the

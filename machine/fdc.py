@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Western Digital WD1793 for the Model III disk controller.
 
 The 1793 is wired to I/O ports ``0xF0-0xF3`` (status/command, track, sector,

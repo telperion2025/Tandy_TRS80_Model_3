@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """The Model III machine: CPU + bus + keyboard + video + scheduler.
 
 Clock: the Model III CPU is a Z80 running at 2.0275 MHz nominal (the TRM

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III system bus: memory map, I/O ports, interrupt latches.
 
 Implements the map from docs/trs80-model-3/port-tables.md (TRM p. 14 ff.):

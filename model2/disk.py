@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model II 8" floppy media: mixed FM/MFM DMK images.
 
 The Model II uses 77-track, 26-sector 8" disks: track 0 is FM with 128-byte

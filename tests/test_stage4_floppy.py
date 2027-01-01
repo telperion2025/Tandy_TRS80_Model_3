@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III Stage 4 floppy tests: WD1793, JV1/JV3/DMK, synthetic DOS boot.
 
 Two kinds of evidence are used, both without proprietary media:

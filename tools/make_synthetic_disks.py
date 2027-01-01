@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Regenerate the lawful synthetic boot disks committed under ``disks/``.
 
 These are clean-room media built from ``machine.minidos.BOOT_SECTOR``.  No

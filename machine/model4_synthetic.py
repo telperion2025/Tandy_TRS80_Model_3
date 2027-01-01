@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Clean-room Model 4 boot ROM and synthetic disk bootstrap.
 
 This module builds a small 14K Z80 ROM from hand-written bytes.  It is not

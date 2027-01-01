@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """TRS-80 Model II machine package.
 
 Stage M2-1 skeleton only: the CPU core is shared with the rest of the family,

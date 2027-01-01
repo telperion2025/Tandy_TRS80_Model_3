@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Cycle-level video wait regression for Model III and Model 4.
 
 The real ROMs turn DISWAIT on during cold boot, so the whole boot path now

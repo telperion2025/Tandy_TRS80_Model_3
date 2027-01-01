@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Regenerate the clean-room Model 4 ROM and boot disk committed here.
 
 The ROM is a small 80x24 monitor assembled in ``machine.model4_synthetic``;

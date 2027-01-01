@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """ZEXDOC / ZEXALL runner for the Stage 0 Z80 core.
 
 ZEXDOC and ZEXALL are the canonical Z80 conformance suites (by Frank Cringle,

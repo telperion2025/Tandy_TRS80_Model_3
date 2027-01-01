@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """A tiny synthetic DOS boot sector for Stage 4 acceptance tests.
 
 This is deliberately *not* TRSDOS/LDOS/NEWDOS code.  It is a clean, 256-byte

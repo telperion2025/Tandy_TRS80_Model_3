@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage M2-3 acceptance: synthetic boot strap -> disk -> screen banner."""
 import os
 import sys

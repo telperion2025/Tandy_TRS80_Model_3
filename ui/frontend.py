@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Tk-free controller shared by the TRS-80 frontend and its acceptance tests.
 
 The GUI only owns key events and drawing.  Everything that touches a machine

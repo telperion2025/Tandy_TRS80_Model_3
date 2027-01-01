@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model I video: text view plus a pixel-accurate raster framebuffer.
 
 Same geometry as the Model III (64x16, 1K at 0x3C00) but a very different

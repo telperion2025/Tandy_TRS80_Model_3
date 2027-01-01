@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Pure key mapping for the Tkinter frontends.
 
 Tk hands us a ``keysym`` and (usually) a Unicode ``char``.  The emulator's

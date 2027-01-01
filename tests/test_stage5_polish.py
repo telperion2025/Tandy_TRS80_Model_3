@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage 5 acceptance: host keys, MODSEL rendering and save states.
 
 These are fast host-side checks plus short ROM boots.  ``screen_text()`` is

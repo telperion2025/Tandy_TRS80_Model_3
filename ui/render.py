@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Tk-free raster helpers shared by the TRS-80 frontends.
 
 Model I already has a 384x192 dot framebuffer in ``model1.video``; we only
