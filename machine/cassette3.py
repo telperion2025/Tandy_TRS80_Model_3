@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III cassette ports: 500-baud BASIC and the 1500-baud system load.
 
 Port law [C per xtrs trs_io.c `trs_io_out`/`trs_io_in`, Model III branch,

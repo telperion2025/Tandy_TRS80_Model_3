@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage 1 boot tests: ROM comes up to the BASIC READY prompt.
 
 These drive the *real* Model III ROM through the full cold-boot path:

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III video: render the 1K video RAM into a text screen.
 
 The Model III screen is 64 characters x 16 lines = 1024 bytes, mapped at

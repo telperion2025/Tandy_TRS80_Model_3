@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III floppy images: JV1, JV3 and DMK, identified by content.
 
 The file extension is only a hint.  ``.DSK`` is used for all three formats in

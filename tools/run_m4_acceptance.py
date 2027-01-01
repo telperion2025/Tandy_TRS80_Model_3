@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Run the unchanged Model III Stage 1-5 suites against the Model 4.
 
 The M4-1 acceptance gate requires the existing suites to pass in Model III

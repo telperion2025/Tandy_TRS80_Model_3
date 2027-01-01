@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model I Expansion Interface tests: WD1771, JV1/DMK, RS-232 and clock.
 
 These are register-level hardware tests using synthetic disk images; no

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """TRS-80 Model 4 machine: Model III bus plus the Model 4 option register.
 
 M4-1 is deliberately conservative: in map 0 the machine is the already

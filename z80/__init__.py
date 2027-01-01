@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage 0 of the TRS-80 Model III emulator: the Z80 CPU core.
 
 Design notes (house conventions):

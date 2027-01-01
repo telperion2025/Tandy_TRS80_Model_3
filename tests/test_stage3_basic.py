@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III Stage 3 BASIC regression tests (real Rev C ROM).
 
 These drive the *actual* ROM interpreter, not a Python reimplementation:

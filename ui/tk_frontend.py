@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Tkinter desktop frontend for the Model I / II / III / 4 emulators.
 
 Run one of:

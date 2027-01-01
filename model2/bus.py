@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model II bus: port-mapped I/O, gated boot ROM and bankable video RAM.
 
 The Model II is independent of ``machine.model3.Model3Bus``.  Its boot ROM is

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Western Digital WD1791 for the Model II FDC/printer board.
 
 The register-level command engine is the validated WD1793 implementation;

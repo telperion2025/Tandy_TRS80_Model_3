@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Curses frontend for the Model I / III / 4 emulators.
 
 This is a text-only companion to ``ui.tk_frontend.py``: all machine work

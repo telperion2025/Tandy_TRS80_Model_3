@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Host frontends for the TRS-80 Model I / Model III emulators.
 
 The Tkinter desktop frontend lives in :mod:`ui.tk_frontend`; the model-facing

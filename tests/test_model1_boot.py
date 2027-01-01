@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model I boot tests: both ROMs come up to BASIC READY.
 
 Level I (1977, 4K ROM):

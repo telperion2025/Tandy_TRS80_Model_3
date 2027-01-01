@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model I keyboard matrix (1977 layout; TRS-80 Service Manual + xtrs).
 
 Eight rows; the bus ORs every row whose address bit is set (see

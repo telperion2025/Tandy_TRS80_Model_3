@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model I cassette port tests: the 1977 bit-banged tape interface, driven
 by the REAL ROMs' own CSAVE/CLOAD routines.
 

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Western Digital FD1771 floppy controller for the Model I EI.
 
 The Model I Expansion Interface wires the 1771 into MEMORY space at

@@ -405,3 +405,7 @@ Synthetic ROM and system-disk reconstructions remain the preferred portable,
 redistributable alternative and a standing project goal. Preserved original
 images are development references for validating historical fidelity under
 this policy.
+
+## Licence
+
+Copyright (c) 2026 Andrew Christison, under the MIT licence: see [LICENSE](LICENSE). Other people's work in this repository keeps its own terms: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

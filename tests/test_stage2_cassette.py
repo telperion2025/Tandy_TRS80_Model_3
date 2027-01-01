@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model III cassette port tests: the 1500-baud interrupt-driven tape.
 
 Port law under test [C per xtrs trs_io.c + the Model III Rev C ROM source

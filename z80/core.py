@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Z80 CPU core for the TRS-80 Model III emulator (Stage 0).
 
 Everything the real 4 MHz-class Z80 presents to the bus is here:

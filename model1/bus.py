@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model I system bus: memory map, EI interrupt latch, Expansion Interface.
 
 Memory map from docs/trs80-model-1/design-spec.md §3, extended for M1-3:

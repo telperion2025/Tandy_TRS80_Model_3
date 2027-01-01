@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage M2-5 acceptance: clean-room boot ROM -> TRSDOS handoff contract.
 
 The bootstrap is tested without shipping preserved media: sector 5 carries the

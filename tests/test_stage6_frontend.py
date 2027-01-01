@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage 6 acceptance: Tkinter frontend logic (no window is opened).
 
 The controller and helpers are Tk-free, so these checks run headlessly:

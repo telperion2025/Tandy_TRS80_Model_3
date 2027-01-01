@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Host-side CAS/WAV cassette containers for both TRS-80 models.
 
 This module is deliberately independent of the machine classes.  It converts

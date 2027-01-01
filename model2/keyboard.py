@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model II intelligent serial keyboard.
 
 The keyboard unit contains an 8021 that scans the 12x8 switch matrix, applies

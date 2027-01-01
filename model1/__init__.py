@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """TRS-80 Model I emulator: machine layer plus optional Expansion Interface.
 
 Reuses the Stage 0 Z80 core (z80/) unchanged.  See

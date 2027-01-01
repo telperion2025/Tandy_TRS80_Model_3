@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Settle BIT n,(HL) / BIT n,(IX+d) X/Y flags against trs80gp 2.5.8.
 
 A tiny 12 KB ROM runs a setup sequence, executes BIT, pushes AF, pops BC,

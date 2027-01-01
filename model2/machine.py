@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """TRS-80 Model II machine skeleton.
 
 The Model II is a NEW machine, not a Model I upgrade: port I/O, a boot strap

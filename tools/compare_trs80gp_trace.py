@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Compare trs80gp bus traces against the Model I Level II timing model.
 
 The external oracle is trs80gp 2.5.8.  Useful batch invocations:

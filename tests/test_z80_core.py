@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage 0 smoke tests for the Z80 core.
 
 These exercise representative instructions from every family plus the

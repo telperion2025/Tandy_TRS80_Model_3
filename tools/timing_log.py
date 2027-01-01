@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Deterministic Model I timing/golden-log harness.
 
 This records a compact, repeatable trace of the boot path used by the

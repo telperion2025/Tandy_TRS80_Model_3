@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Clean-room Model II boot strap and boot disk.
 
 This is not TRSDOS or any preserved ROM code.  The 2K synthetic boot strap

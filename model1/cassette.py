@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Model I cassette port 0xFF: the 1977 bit-banged tape interface.
 
 Port law [C per xtrs trs_io.c `trs_io_out` / `trs_io_in`, Model I branch,

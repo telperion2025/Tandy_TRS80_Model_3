@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage 5 acceptance: CAS/WAV cassette containers for both machines.
 
 The container layer is exercised twice:

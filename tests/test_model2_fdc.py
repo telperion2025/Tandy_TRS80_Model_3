@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Stage M2-2 acceptance: WD1791 wiring and mixed-density 8" media."""
 import os
 import sys
